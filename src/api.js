@@ -65,6 +65,20 @@ export const api = {
   restoreSource: async (id) =>
     (await request(`/sources/${id}/restore`, { method: 'POST', fallbackError: 'Failed to restore source' })).source,
 
+  // Events: one-time events and seasons, optionally linked to a place.
+  listEvents: (status = 'active') =>
+    request(`/events?status=${status}`, { fallbackError: 'Failed to load events' }),
+
+  // patch: any event field, e.g. { userRating } or { userComment }.
+  updateEvent: async (id, patch, fallbackError) =>
+    (await request(`/events/${id}`, { method: 'PATCH', body: patch, fallbackError })).event,
+
+  rejectEvent: async (id) =>
+    (await request(`/events/${id}`, { method: 'DELETE', fallbackError: 'Failed to remove event' })).event,
+
+  restoreEvent: async (id) =>
+    (await request(`/events/${id}/restore`, { method: 'POST', fallbackError: 'Failed to restore event' })).event,
+
   // A source that is really a place. Returns the new place.
   convertSourceToPlace: async (id) =>
     (await request(`/sources/${id}/convert-to-place`, { method: 'POST', fallbackError: 'Failed to move to places.' })).place,

@@ -1,12 +1,10 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import MapScreen from './MapScreen'
 import { api } from './api'
+import { timeStatus, todayInBerlin, formatDay, formatMonth } from './timeStatus'
 import './App.css'
 
 const CATEGORY_LABELS = {
-  all: 'All',
-  unrated: '☆ Not starred',
-  starred: '⭐ Starred',
   zoo: '🦁 Zoo',
   museum: '🏛️ Museum',
   climbing: '🧗 Climbing',
@@ -14,14 +12,22 @@ const CATEGORY_LABELS = {
   education: '📚 Education',
   playground: '🎠 Playground',
   festival: '🎪 Festival',
-  sources: '📑 Sources',
-  rejected: '🗑️ Removed',
   other: '✨ Other'
 }
 
-// Sidebar views that are not place categories: the list of sources, and
-// what the user removed.
-const SPECIAL_VIEWS = ['sources', 'rejected']
+// The three kinds of thing the app stores. They are the main filter in the
+// sidebar; "rejected" is the list of what the user removed.
+const TYPE_VIEWS = [
+  { id: 'places', icon: '📍', label: 'Places', hint: 'Fixed locations you can visit on an ordinary day' },
+  { id: 'events', icon: '📅', label: 'Events', hint: 'Things with a time frame: one-day events, markets, seasons' },
+  { id: 'sources', icon: '📑', label: 'Sources', hint: 'Calendars, blogs and aggregators that are read to find places and events' },
+]
+
+const STAR_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'starred', label: '⭐ Starred' },
+  { id: 'unrated', label: '☆ Not starred' },
+]
 
 const CATEGORY_ICONS = {
   zoo: '🦁',
@@ -877,14 +883,16 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
 
 // A removed place or source: read-only, with a way back.
 function RejectedCard({ item, kind, onRestore }) {
-  const name = (kind === 'source' ? item.name : item.shortName) || 'Unnamed'
+  const name = (kind === 'source' ? item.name : kind === 'event' ? item.title : item.shortName) || 'Unnamed'
   const link = item.url || item.googleMapsLink
   return (
     <article className="activity-list-item activity-list-item--rejected">
       <div className="activity-list-item__name">
         <span className="activity-list-item__name-text">{name}</span>
       </div>
-      {kind === 'source' && <span className="activity-list-item__tag">Source</span>}
+      {kind !== 'place' && (
+        <span className="activity-list-item__tag">{kind === 'source' ? 'Source' : 'Event'}</span>
+      )}
       {link && (
         <a
           className="activity-list-item__rejected-url"
@@ -961,6 +969,100 @@ function SourceCard({ source, onRatingChange, onOpenNote, onMoveToPlaces, onRemo
   )
 }
 
+// "12 Dec", "12 to 13 Dec", "5, 6, 12, 13 Dec", or "around December" when the
+// date is only known to the month.
+function formatEventDates(event, today) {
+  const start = event.startPrecision === 'month'
+    ? `around ${formatMonth(event.startDate, today)}`
+    : formatDay(event.startDate, today)
+  if (event.dates && event.dates.length > 1) {
+    return event.dates.map(d => formatDay(d, today)).join(', ')
+  }
+  if (!event.endDate) return `from ${start}`
+  if (event.endDate === event.startDate) return start
+  const end = event.endPrecision === 'month'
+    ? `around ${formatMonth(event.endDate, today)}`
+    : formatDay(event.endDate, today)
+  return `${start} to ${end}`
+}
+
+// Colour of the status label: about to end, about to start, on now, or later.
+function statusTone(status) {
+  if (status.endingSoon) return 'ending'
+  if (status.phase === 'open') return 'open'
+  if (status.startingSoon) return 'starting'
+  return 'later'
+}
+
+// An event or a season: when it is, where, and where it stands today.
+function EventCard({ event, status, today, onRatingChange, onOpenNote, onRemove }) {
+  const hasNote = !!(event.userComment && event.userComment.trim())
+  const where = event.placeName || event.locationText
+  const title = event.kind === 'season' && event.placeName
+    ? `${event.placeName}: ${event.title}`
+    : event.title
+  return (
+    <article className="activity-list-item activity-list-item--event">
+      <div className="activity-list-item__name activity-list-item__name--stacked">
+        {event.url ? (
+          <a
+            className="activity-list-item__name-text activity-list-item__source-link"
+            href={event.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={event.url}
+          >
+            {title}
+          </a>
+        ) : (
+          <span className="activity-list-item__name-text">{title}</span>
+        )}
+        <span className="activity-list-item__meta">
+          {formatEventDates(event, today)}
+          {where && event.kind !== 'season' ? ` · ${where}` : ''}
+          {event.timeNote ? ` · ${event.timeNote}` : ''}
+        </span>
+      </div>
+
+      <span className={`time-status time-status--${statusTone(status)}`}>{status.label}</span>
+      {status.prepare && (
+        <span className="time-status time-status--prepare">{status.prepare.label}</span>
+      )}
+
+      <StarRating rating={event.userRating} onRate={(rating) => onRatingChange(event.id, rating)} />
+
+      <button
+        type="button"
+        className="activity-list-item__note"
+        onClick={() => onOpenNote(event)}
+        title={hasNote ? 'Click to edit note' : 'Add a note'}
+      >
+        <span className="activity-list-item__note-icon" aria-hidden="true">📝</span>
+        <span className="activity-list-item__note-text">{hasNote ? event.userComment : 'Add note'}</span>
+      </button>
+
+      <button
+        type="button"
+        className="activity-list-item__restore"
+        onClick={() => onRemove(event.id)}
+        title="Remove this event"
+      >
+        🗑️ Remove
+      </button>
+    </article>
+  )
+}
+
+function matchesEventSearch(event, query) {
+  return (
+    event.title?.toLowerCase().includes(query) ||
+    event.description?.toLowerCase().includes(query) ||
+    event.placeName?.toLowerCase().includes(query) ||
+    event.locationText?.toLowerCase().includes(query) ||
+    event.userComment?.toLowerCase().includes(query)
+  )
+}
+
 // Case-insensitive match of a lower-cased query against a place's text fields.
 function matchesSearch(activity, query) {
   return (
@@ -1012,9 +1114,16 @@ function App() {
   const [sources, setSources] = useState([])
   const [rejectedSources, setRejectedSources] = useState([])
   const [sourceNoteId, setSourceNoteId] = useState(null)
+  // Events (one-time events and seasons) and the removed ones.
+  const [events, setEvents] = useState([])
+  const [rejectedEvents, setRejectedEvents] = useState([])
+  const [eventNoteId, setEventNoteId] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [activeCategory, setActiveCategory] = useState('all')
+  // Which list is shown: 'places' | 'events' | 'sources' | 'rejected'.
+  const [view, setView] = useState('places')
+  // 'all' | 'starred' | 'unrated', applied to whichever list is shown.
+  const [starFilter, setStarFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [noteModalId, setNoteModalId] = useState(null)
   const [nameModalId, setNameModalId] = useState(null)
@@ -1158,16 +1267,20 @@ function App() {
     setError(null)
 
     try {
-      const [active, removed, activeSources, removedSources] = await Promise.all([
+      const [active, removed, activeSources, removedSources, activeEvents, removedEvents] = await Promise.all([
         api.listPlaces('active'),
         api.listPlaces('rejected'),
         api.listSources('active'),
         api.listSources('rejected'),
+        api.listEvents('active'),
+        api.listEvents('rejected'),
       ])
       setActivities(active)
       setRejected(removed)
       setSources(activeSources)
       setRejectedSources(removedSources)
+      setEvents(activeEvents)
+      setRejectedEvents(removedEvents)
     } catch (err) {
       console.error('Error fetching activities:', err)
       setError('Failed to load activities. Please check your connection.')
@@ -1186,79 +1299,94 @@ function App() {
     return Array.from(new Set(activities.map(a => a.category).filter(Boolean)))
   }, [activities])
   
-  // Categories for sidebar filter (includes 'all')
-  const categories = useMemo(() => {
-    const cats = new Set(activities.map(a => a.category || 'other'))
-    return ['all', 'unrated', 'starred', ...Array.from(cats).sort()]
-  }, [activities])
-  
-  const filteredActivities = useMemo(() => {
-    let result = activities
-    
-    // Filter by category or special filters
-    if (SPECIAL_VIEWS.includes(activeCategory)) {
-      // These views list sources or removed items, not places.
-      result = []
-    } else if (activeCategory === 'unrated') {
-      result = result.filter(a => !a.userRating)
-    } else if (activeCategory === 'starred') {
-      // Starred: show only rated activities
-      result = result.filter(a => a.userRating)
-    } else if (activeCategory !== 'all') {
-      result = result.filter(a => (a.category || 'other') === activeCategory)
-    }
-    
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase()
-      result = result.filter(a => matchesSearch(a, query))
-    }
+  const query = searchQuery.trim().toLowerCase()
+  // With a search term, results from all three types are shown together.
+  const searching = query !== ''
 
-    // Sort by lastUpdated descending (most recently touched first).
-    // lastUpdated is an ISO date string (YYYY-MM-DD), so lexicographic
-    // compare matches chronological order. Empty values sort last.
-    return [...result].sort((a, b) =>
-      (b.lastUpdated || '').localeCompare(a.lastUpdated || '')
+  const passesStar = useCallback((item) => {
+    if (starFilter === 'starred') return !!item.userRating
+    if (starFilter === 'unrated') return !item.userRating
+    return true
+  }, [starFilter])
+
+  // Places, most recently touched first. lastUpdated is an ISO date string
+  // (YYYY-MM-DD), so comparing as text is comparing as dates.
+  const filteredActivities = useMemo(() => {
+    const result = activities.filter(a => passesStar(a) && (!query || matchesSearch(a, query)))
+    return result.sort((a, b) => (b.lastUpdated || '').localeCompare(a.lastUpdated || ''))
+  }, [activities, passesStar, query])
+
+  // Events with where they stand today. Ended ones drop out of the list (a
+  // yearly season never ends: it rolls forward). On now comes first, then
+  // upcoming by start date.
+  const today = todayInBerlin()
+  const liveEvents = useMemo(() => (
+    events
+      .map(event => ({ event, status: timeStatus(event, today) }))
+      .filter(({ status }) => status.phase !== 'ended')
+  ), [events, today])
+  const filteredEvents = useMemo(() => {
+    const result = liveEvents.filter(({ event }) =>
+      passesStar(event) && (!query || matchesEventSearch(event, query)))
+    const rank = (status) => (status.phase === 'open' ? 0 : 1)
+    return result.sort((a, b) =>
+      rank(a.status) - rank(b.status) ||
+      (a.status.phase === 'open'
+        ? (a.status.end || '9999').localeCompare(b.status.end || '9999')
+        : (a.status.start || '').localeCompare(b.status.start || ''))
     )
-  }, [activities, activeCategory, searchQuery])
-  
-  // The "Removed" view: rejected places and sources, newest removal first.
-  const showingRejected = activeCategory === 'rejected'
+  }, [liveEvents, passesStar, query])
+
+  // Sources, best rated first.
+  const filteredSources = useMemo(() => {
+    const result = sources.filter(s => passesStar(s) && (!query || matchesSourceSearch(s, query)))
+    return result.sort((a, b) =>
+      (b.userRating || 0) - (a.userRating || 0) || (a.name || '').localeCompare(b.name || '')
+    )
+  }, [sources, passesStar, query])
+
+  // The "Removed" view: rejected places, events and sources, newest first.
+  const showingRejected = view === 'rejected'
   const filteredRejected = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
     const all = [
       ...rejected.map(item => ({ kind: 'place', item })),
+      ...rejectedEvents.map(item => ({ kind: 'event', item })),
       ...rejectedSources.map(item => ({ kind: 'source', item })),
     ]
-    const result = query
-      ? all.filter(({ kind, item }) => (kind === 'source' ? matchesSourceSearch(item, query) : matchesSearch(item, query)))
-      : all
+    const matches = { place: matchesSearch, event: matchesEventSearch, source: matchesSourceSearch }
+    const result = query ? all.filter(({ kind, item }) => matches[kind](item, query)) : all
     return result.sort((a, b) =>
       (b.item.rejectedAt || '').localeCompare(a.item.rejectedAt || '')
     )
-  }, [rejected, rejectedSources, searchQuery])
-  const removedCount = rejected.length + rejectedSources.length
+  }, [rejected, rejectedEvents, rejectedSources, query])
+  const removedCount = rejected.length + rejectedEvents.length + rejectedSources.length
 
-  // The "Sources" view, best rated first.
-  const showingSources = activeCategory === 'sources'
-  const filteredSources = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
-    const result = query ? sources.filter(s => matchesSourceSearch(s, query)) : sources
-    return [...result].sort((a, b) =>
-      (b.userRating || 0) - (a.userRating || 0) || (a.name || '').localeCompare(b.name || '')
-    )
-  }, [sources, searchQuery])
+  const typeCounts = {
+    places: filteredActivities.length,
+    events: filteredEvents.length,
+    sources: filteredSources.length,
+  }
 
-  const visibleCount = showingRejected
-    ? filteredRejected.length
-    : showingSources ? filteredSources.length : filteredActivities.length
-
-  const stats = useMemo(() => ({
-    total: activities.length,
-    categories: new Set(activities.map(a => a.category)).size,
-    visible: visibleCount,
-    rated: activities.filter(a => a.userRating).length
-  }), [activities, visibleCount])
+  // What the map shows: places and events that have a Google Maps link. It
+  // follows the type filter (Places or Events); with a search, or on a view
+  // that has no locations of its own, it shows both. An event at a place
+  // without a link of its own uses the place's.
+  const mapItems = useMemo(() => {
+    const placeLinks = new Map(activities.map(a => [a.id, a.googleMapsLink]))
+    const eventItems = filteredEvents.map(({ event, status }) => ({
+      id: `event-${event.id}`,
+      shortName: event.title,
+      category: `Event · ${status.label}`,
+      userComment: event.userComment,
+      googleMapsLink: event.googleMapsLink || placeLinks.get(event.placeId),
+    }))
+    const showPlaces = searching || view !== 'events'
+    const showEvents = searching || view !== 'places'
+    return [
+      ...(showPlaces ? filteredActivities : []),
+      ...(showEvents ? eventItems : []),
+    ].filter(item => item.googleMapsLink)
+  }, [activities, filteredActivities, filteredEvents, searching, view])
 
   // Replace one place in local state with the version the server returned.
   const replacePlace = useCallback((place) => {
@@ -1385,6 +1513,57 @@ function App() {
     }
   }, [])
 
+  // ---- Events ----
+
+  const replaceEvent = useCallback((event) => {
+    setEvents(prev => prev.map(e => (e.id === event.id ? event : e)))
+  }, [])
+
+  const handleEventRatingChange = useCallback(async (id, rating) => {
+    try {
+      replaceEvent(await api.updateEvent(id, { userRating: rating }, 'Failed to update rating'))
+    } catch (error) {
+      console.error('Error updating event rating:', error)
+      alert('Failed to update rating. Please try again.')
+    }
+  }, [replaceEvent])
+
+  const handleEventCommentChange = useCallback(async (id, comment) => {
+    try {
+      replaceEvent(await api.updateEvent(id, { userComment: comment }, 'Failed to update note'))
+    } catch (error) {
+      console.error('Error updating event note:', error)
+      alert('Failed to update note. Please try again.')
+    }
+  }, [replaceEvent])
+
+  const handleRemoveEvent = useCallback(async (id) => {
+    try {
+      const event = await api.rejectEvent(id)
+      setEvents(prev => prev.filter(e => e.id !== id))
+      setRejectedEvents(prev => [event, ...prev.filter(e => e.id !== id)])
+    } catch (error) {
+      console.error('Error removing event:', error)
+      alert('Failed to remove event. Please try again.')
+    }
+  }, [])
+
+  const handleRestoreEvent = useCallback(async (id) => {
+    try {
+      const event = await api.restoreEvent(id)
+      setRejectedEvents(prev => prev.filter(e => e.id !== id))
+      setEvents(prev => [event, ...prev.filter(e => e.id !== id)])
+    } catch (error) {
+      console.error('Error restoring event:', error)
+      alert('Failed to restore event. Please try again.')
+    }
+  }, [])
+
+  const eventNoteTarget = useMemo(() => {
+    const event = eventNoteId != null ? events.find(e => e.id === eventNoteId) : null
+    return event ? { shortName: event.title, url: event.url, userComment: event.userComment } : null
+  }, [eventNoteId, events])
+
   // The note dialog is shared with places; it only needs a name and a note.
   const sourceNoteTarget = useMemo(() => {
     const source = sourceNoteId != null ? sources.find(s => s.id === sourceNoteId) : null
@@ -1472,7 +1651,8 @@ function App() {
         }
         
         // Reset filters and focus search
-        setActiveCategory('all')
+        setView('places')
+        setStarFilter('all')
         setSearchQuery('')
         searchInputRef.current?.focus()
       }
@@ -1513,6 +1693,58 @@ function App() {
       </div>
     )
   }
+
+  const restoreHandlers = { place: handleRestore, event: handleRestoreEvent, source: handleRestoreSource }
+
+  const placesList = (
+    <div className="activities-list">
+      {filteredActivities.map((activity) => (
+        <ActivityCard
+          key={activity.id}
+          activity={activity}
+          onRatingChange={handleRatingChange}
+          onRemove={handleRemove}
+          onCategoryChange={handleCategoryChange}
+          onMoveToSources={handleMoveToSources}
+          onOpenNote={handleOpenNote}
+          onOpenName={handleOpenName}
+          onOpenDetails={handleOpenDetails}
+          allCategories={allCategories}
+        />
+      ))}
+    </div>
+  )
+
+  const eventsList = (
+    <div className="activities-list">
+      {filteredEvents.map(({ event, status }) => (
+        <EventCard
+          key={event.id}
+          event={event}
+          status={status}
+          today={today}
+          onRatingChange={handleEventRatingChange}
+          onOpenNote={(e) => setEventNoteId(e.id)}
+          onRemove={handleRemoveEvent}
+        />
+      ))}
+    </div>
+  )
+
+  const sourcesList = (
+    <div className="activities-list">
+      {filteredSources.map((source) => (
+        <SourceCard
+          key={source.id}
+          source={source}
+          onRatingChange={handleSourceRatingChange}
+          onOpenNote={(src) => setSourceNoteId(src.id)}
+          onMoveToPlaces={handleMoveToPlaces}
+          onRemove={handleRemoveSource}
+        />
+      ))}
+    </div>
+  )
 
   return (
     <div className="app-layout">
@@ -1582,57 +1814,64 @@ function App() {
           )}
         </div>
         
-        <nav className="sidebar-filters">
-          {categories.map(cat => (
+        <nav className="sidebar-types" aria-label="What to show">
+          {TYPE_VIEWS.map(({ id, icon, label, hint }) => (
             <button
-              key={cat}
-              className={`sidebar-filter-btn ${activeCategory === cat ? 'active' : ''}`}
+              key={id}
+              className={`sidebar-type-btn ${view === id && !searching ? 'active' : ''}`}
               onClick={() => {
-                setActiveCategory(cat)
+                setView(id)
+                // Places and Events also filter the map; sources have no
+                // location, so they are always shown as a list.
+                if (id === 'sources') setCurrentScreen('list')
                 setIsMobileMenuOpen(false)
               }}
+              title={hint}
             >
-              {CATEGORY_LABELS[cat] || cat}
+              <span className="sidebar-type-btn__icon" aria-hidden="true">{icon}</span>
+              <span className="sidebar-type-btn__label">{label}</span>
+              <span className="sidebar-type-btn__count">{typeCounts[id]}</span>
             </button>
           ))}
         </nav>
-        
-        <div className="sidebar-toggles">
-          <div className="sidebar-toggles-label">Other lists:</div>
-          <div className="sidebar-toggle-buttons">
+
+        <div className="sidebar-stars" role="group" aria-label="Filter by rating">
+          {STAR_FILTERS.map(({ id, label }) => (
             <button
-              className={`sidebar-toggle-btn ${showingSources ? 'active' : ''}`}
+              key={id}
+              className={`sidebar-filter-btn ${starFilter === id ? 'active' : ''}`}
               onClick={() => {
-                setActiveCategory('sources')
+                setStarFilter(id)
+                setIsMobileMenuOpen(false)
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {(removedCount > 0 || showingRejected) && (
+          <div className="sidebar-toggles">
+            <button
+              className={`sidebar-toggle-btn ${showingRejected ? 'active' : ''}`}
+              onClick={() => {
+                setView('rejected')
                 setCurrentScreen('list')
                 setIsMobileMenuOpen(false)
               }}
-              title="Calendars, blogs and aggregators that are read to find places and events"
+              title="What you removed. It stays on record so it is not suggested again."
             >
-              {CATEGORY_LABELS.sources} ({sources.length})
+              🗑️ Removed ({removedCount})
             </button>
-            {(removedCount > 0 || showingRejected) && (
-              <button
-                className={`sidebar-toggle-btn ${showingRejected ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveCategory('rejected')
-                  setCurrentScreen('list')
-                  setIsMobileMenuOpen(false)
-                }}
-                title="What you removed. It stays on record so it is not suggested again."
-              >
-                {CATEGORY_LABELS.rejected} ({removedCount})
-              </button>
-            )}
           </div>
-        </div>
+        )}
       </aside>
       
       {/* Main content */}
       <main className={`main-content ${currentScreen === 'map' ? 'main-content--map' : ''}`}>
         {currentScreen === 'map' ? (
           <MapScreen
-            activities={filteredActivities}
+            activities={mapItems}
             extractCoords={extractMapsCoords}
           />
         ) : (
@@ -1644,24 +1883,50 @@ function App() {
 
             <div className="stats">
               <div className="stat-item">
-                <div className="stat-number">{stats.total}</div>
-                <div className="stat-label">Activities</div>
+                <div className="stat-number">{activities.length}</div>
+                <div className="stat-label">Places</div>
               </div>
               <div className="stat-item">
-                <div className="stat-number">{stats.categories}</div>
-                <div className="stat-label">Categories</div>
+                <div className="stat-number">{liveEvents.length}</div>
+                <div className="stat-label">Events</div>
               </div>
               <div className="stat-item">
-                <div className="stat-number stat-number--visible">{stats.visible}</div>
-                <div className="stat-label">Visible</div>
-              </div>
-              <div className="stat-item">
-                <div className="stat-number">{stats.rated}</div>
-                <div className="stat-label">Rated</div>
+                <div className="stat-number">{sources.length}</div>
+                <div className="stat-label">Sources</div>
               </div>
             </div>
 
-            {showingRejected ? (
+            {searching ? (
+              // A search looks through all three types at once.
+              typeCounts.places + typeCounts.events + typeCounts.sources > 0 ? (
+                <>
+                  {typeCounts.places > 0 && (
+                    <section>
+                      <h2 className="list-section-title">📍 Places ({typeCounts.places})</h2>
+                      {placesList}
+                    </section>
+                  )}
+                  {typeCounts.events > 0 && (
+                    <section>
+                      <h2 className="list-section-title">📅 Events ({typeCounts.events})</h2>
+                      {eventsList}
+                    </section>
+                  )}
+                  {typeCounts.sources > 0 && (
+                    <section>
+                      <h2 className="list-section-title">📑 Sources ({typeCounts.sources})</h2>
+                      {sourcesList}
+                    </section>
+                  )}
+                </>
+              ) : (
+                <div className="empty-state">
+                  <div className="icon">🔍</div>
+                  <p>Nothing found in places, events or sources</p>
+                  <p>Try a different search term</p>
+                </div>
+              )
+            ) : showingRejected ? (
               filteredRejected.length > 0 ? (
                 <div className="activities-list">
                   {filteredRejected.map(({ kind, item }) => (
@@ -1669,7 +1934,7 @@ function App() {
                       key={`${kind}:${item.id}`}
                       item={item}
                       kind={kind}
-                      onRestore={kind === 'source' ? handleRestoreSource : handleRestore}
+                      onRestore={restoreHandlers[kind]}
                     />
                   ))}
                 </div>
@@ -1679,48 +1944,24 @@ function App() {
                   <p>Nothing removed</p>
                 </div>
               )
-            ) : showingSources ? (
-              filteredSources.length > 0 ? (
-                <div className="activities-list">
-                  {filteredSources.map((source) => (
-                    <SourceCard
-                      key={source.id}
-                      source={source}
-                      onRatingChange={handleSourceRatingChange}
-                      onOpenNote={(src) => setSourceNoteId(src.id)}
-                      onMoveToPlaces={handleMoveToPlaces}
-                      onRemove={handleRemoveSource}
-                    />
-                  ))}
-                </div>
-              ) : (
+            ) : view === 'events' ? (
+              typeCounts.events > 0 ? eventsList : (
                 <div className="empty-state">
-                  <div className="icon">📑</div>
-                  <p>No sources yet</p>
+                  <div className="icon">📅</div>
+                  <p>{liveEvents.length > 0 ? 'No events match this filter' : 'No events yet'}</p>
                 </div>
               )
-            ) : filteredActivities.length > 0 ? (
-              <div className="activities-list">
-                {filteredActivities.map((activity) => (
-                  <ActivityCard
-                    key={activity.id}
-                    activity={activity}
-                    onRatingChange={handleRatingChange}
-                    onRemove={handleRemove}
-                    onCategoryChange={handleCategoryChange}
-                    onMoveToSources={handleMoveToSources}
-                    onOpenNote={handleOpenNote}
-                    onOpenName={handleOpenName}
-                    onOpenDetails={handleOpenDetails}
-                    allCategories={allCategories}
-                  />
-                ))}
-              </div>
-            ) : (
+            ) : view === 'sources' ? (
+              typeCounts.sources > 0 ? sourcesList : (
+                <div className="empty-state">
+                  <div className="icon">📑</div>
+                  <p>{sources.length > 0 ? 'No sources match this filter' : 'No sources yet'}</p>
+                </div>
+              )
+            ) : typeCounts.places > 0 ? placesList : (
               <div className="empty-state">
-                <div className="icon">🔍</div>
-                <p>No activities found</p>
-                {searchQuery && <p>Try a different search term</p>}
+                <div className="icon">📍</div>
+                <p>{activities.length > 0 ? 'No places match this filter' : 'No places yet'}</p>
               </div>
             )}
           </>
@@ -1745,6 +1986,15 @@ function App() {
           if (sourceNoteId != null) handleSourceCommentChange(sourceNoteId, text)
         }}
         onClose={() => setSourceNoteId(null)}
+      />
+
+      <NoteModal
+        key={eventNoteId != null ? `event-note:${eventNoteId}` : 'event-note:closed'}
+        activity={eventNoteTarget}
+        onSave={(text) => {
+          if (eventNoteId != null) handleEventCommentChange(eventNoteId, text)
+        }}
+        onClose={() => setEventNoteId(null)}
       />
 
       <NameModal

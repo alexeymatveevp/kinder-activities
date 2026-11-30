@@ -97,12 +97,72 @@
   color: var(--accent-coral);
 }
 
-/* Sidebar Filters */
-.sidebar-filters {
+/* Sidebar: the three big type filters (Places, Events, Sources) */
+.sidebar-types {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 1.5rem 0.5rem;
+}
+
+.sidebar-type-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: 'Fredoka', sans-serif;
+  font-weight: 600;
+  font-size: 1.05rem;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.sidebar-type-btn:hover {
+  background: #f0f0f0;
+}
+
+.sidebar-type-btn.active {
+  background: var(--accent-coral);
+  color: white;
+}
+
+.sidebar-type-btn__icon {
+  flex: 0 0 auto;
+  font-size: 1.15rem;
+}
+
+.sidebar-type-btn__label {
+  flex: 1 1 auto;
+}
+
+.sidebar-type-btn__count {
+  flex: 0 0 auto;
+  min-width: 1.8rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.07);
+  font-family: 'Quicksand', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.sidebar-type-btn.active .sidebar-type-btn__count {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Sidebar: rating filter, applied to whichever list is shown */
+.sidebar-stars {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-  padding: 1rem 1.5rem;
+  padding: 0.5rem 1.5rem 1rem;
   border-bottom: 1px solid #f0f0f0;
 }
 
@@ -421,8 +481,76 @@
   color: #2e7d32;
 }
 
-.activity-list-item--source {
+.activity-list-item--source,
+.activity-list-item--event {
   cursor: default;
+}
+
+/* An event row shows its dates and location under the title. */
+.activity-list-item__name--stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+}
+
+.activity-list-item__name--stacked .activity-list-item__name-text {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.activity-list-item__meta {
+  max-width: 100%;
+  font-family: 'Quicksand', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Where an event stands today: "Ends in 5 days", "Starts tomorrow", ... */
+.time-status {
+  flex: 0 0 auto;
+  padding: 0.2rem 0.6rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.time-status--ending {
+  background: #faeeda;
+  color: #854f0b;
+}
+
+.time-status--starting {
+  background: #e6f1fb;
+  color: #185fa5;
+}
+
+.time-status--open {
+  background: #e1f5ee;
+  color: #0f6e56;
+}
+
+.time-status--later {
+  background: #f1efe8;
+  color: #5f5e5a;
+}
+
+.time-status--prepare {
+  background: #faece7;
+  color: #993c1d;
+}
+
+/* Heading above each type's results when a search spans all three. */
+.list-section-title {
+  margin: 1.5rem 0 0.6rem;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .activity-list-item__source-link {
