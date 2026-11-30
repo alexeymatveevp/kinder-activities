@@ -1,4 +1,5 @@
 data/
+backups/
 server/venv/
 scripts/
 env.example
