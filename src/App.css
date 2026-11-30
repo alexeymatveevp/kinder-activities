@@ -421,8 +421,28 @@
   color: #2e7d32;
 }
 
-.sidebar-toggle-buttons--single {
-  margin-top: 0.5rem;
+.activity-list-item--source {
+  cursor: default;
+}
+
+.activity-list-item__source-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.activity-list-item__source-link:hover {
+  text-decoration: underline;
+}
+
+/* Small label marking a removed row as a source. */
+.activity-list-item__tag {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #eef2f7;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .activity-list-item .star-rating {

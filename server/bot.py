@@ -378,7 +378,7 @@ def save_minimal_activity(url: str, google_maps_link: Optional[str] = None) -> b
 def save_maps_only_entry(maps_url: str, user_name: Optional[str] = None) -> tuple[bool, str]:
     """Save a maps-only entry (no activity URL).
 
-    The Maps URL is stored as the row's url as well as its googleMapsLink.
+    A map-only place has no url; it is identified by its googleMapsLink.
     shortName resolution priority: user-typed text > parsed /maps/place/<NAME>
     > placeholder. Returns (success, resolved_name) so the caller can craft a
     reply.
@@ -389,7 +389,7 @@ def save_maps_only_entry(maps_url: str, user_name: Optional[str] = None) -> tupl
         or '📍 Map pin'
     )
     fields = {
-        "url": maps_url,
+        "url": None,
         "shortName": name,
         "alive": True,
         "googleMapsLink": maps_url,

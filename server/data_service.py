@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from db_service import (
     load_all_activities,
     get_activity_by_url,
+    is_source_url,
     save_or_update_activity as _db_save_or_update,
     format_prices_text,
 )
@@ -137,8 +138,8 @@ def load_activities(include_rejected: bool = False) -> list[Activity]:
 
 
 def is_duplicate(url: str) -> bool:
-    """Check if a place with the given URL already exists (rejected ones count)."""
-    return get_activity_by_url(url) is not None
+    """Check if the URL is already known: as a place (rejected ones count) or as a source."""
+    return get_activity_by_url(url) is not None or is_source_url(url)
 
 
 def save_or_update_activity(

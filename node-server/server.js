@@ -9,10 +9,17 @@ import {
   listPlaces,
   getPlaceById,
   getPlaceByUrl,
+  getPlaceByMapsLink,
   updatePlace,
   rejectPlace,
   restorePlace,
   insertPlace,
+  listSources,
+  getSourceByUrl,
+  updateSource,
+  setSourceStatus,
+  convertPlaceToSource,
+  convertSourceToPlace,
 } from './db.js';
 import { runMigrations } from './migrate.js';
 
@@ -218,8 +225,13 @@ async function createPlace(body) {
     );
   }
 
-  const key = rawUrl || rawMaps;
-  const existing = await getPlaceByUrl(key);
+  if (rawUrl && await getSourceByUrl(rawUrl)) {
+    throw new HttpError(409, 'That URL is saved as a source. Open Sources to move it to places.');
+  }
+
+  // A place with a website is identified by that URL; a map-only place by
+  // its Google Maps link.
+  const existing = rawUrl ? await getPlaceByUrl(rawUrl) : await getPlaceByMapsLink(rawMaps);
   if (existing) {
     if (existing.status === 'rejected') {
       return { status: 200, place: await restorePlace(existing.id), restored: true };
@@ -235,7 +247,6 @@ async function createPlace(body) {
   // Maps-only branch — no crawl, direct insert.
   if (!rawUrl) {
     const place = await insertPlace({
-      url: rawMaps,
       shortName: extractPlaceNameFromMapsUrl(rawMaps) || '📍 Map pin',
       googleMapsLink: rawMaps,
     });
@@ -258,8 +269,8 @@ async function createPlace(body) {
 }
 
 async function reanalysePlace(place) {
-  if (!place.url || isGoogleMapsUrl(place.url)) {
-    throw new HttpError(400, "Can't reanalyse a Google Maps URL — there's nothing to crawl.");
+  if (!place.url) {
+    throw new HttpError(400, "This place has no website, so there's nothing to analyse.");
   }
   const { exitCode, result, tail } = await runAnalyser([
     place.url, '--place-id', String(place.id), '--preserve-name', '--preserve-category',
@@ -319,6 +330,61 @@ app.post('/api/places/:id/reanalyse', route('reanalyse', async (req, res) => {
   noTimeout(req, res);
   const place = await requirePlace(parseId(req.params.id));
   res.json({ success: true, place: await reanalysePlace(place) });
+}));
+
+// It turned out to be an aggregator or an article, not a place.
+app.post('/api/places/:id/convert-to-source', route('move place to sources', async (req, res) => {
+  const place = await requirePlace(parseId(req.params.id));
+  if (!place.url) throw new HttpError(400, 'A place without a website cannot be a source.');
+  const source = await convertPlaceToSource(place.id);
+  if (!source) throw new HttpError(404, 'Place not found');
+  res.json({ success: true, source });
+}));
+
+// ---------------------------------------------------------------------------
+// Sources
+// ---------------------------------------------------------------------------
+
+function cleanSourcePatch(body) {
+  const patch = {};
+  if ('userRating' in body) Object.assign(patch, cleanPatch({ userRating: body.userRating }));
+  if ('userComment' in body) Object.assign(patch, cleanPatch({ userComment: body.userComment }));
+  if ('name' in body) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name) throw new HttpError(400, 'Name is required');
+    patch.name = name;
+  }
+  if (Object.keys(patch).length === 0) throw new HttpError(400, 'Nothing to update');
+  return patch;
+}
+
+app.get('/api/sources', route('load sources', async (req, res) => {
+  const status = req.query.status === 'rejected' ? 'rejected' : 'active';
+  res.json(await listSources({ status }));
+}));
+
+app.patch('/api/sources/:id', route('update source', async (req, res) => {
+  const source = await updateSource(parseId(req.params.id), cleanSourcePatch(req.body || {}));
+  if (!source) throw new HttpError(404, 'Source not found');
+  res.json({ success: true, source });
+}));
+
+app.delete('/api/sources/:id', route('remove source', async (req, res) => {
+  const source = await setSourceStatus(parseId(req.params.id), 'rejected');
+  if (!source) throw new HttpError(404, 'Source not found');
+  res.json({ success: true, source });
+}));
+
+app.post('/api/sources/:id/restore', route('restore source', async (req, res) => {
+  const source = await setSourceStatus(parseId(req.params.id), 'active');
+  if (!source) throw new HttpError(404, 'Source not found');
+  res.json({ success: true, source });
+}));
+
+app.post('/api/sources/:id/convert-to-place', route('move source to places', async (req, res) => {
+  const place = await convertSourceToPlace(parseId(req.params.id));
+  if (!place) throw new HttpError(404, 'Source not found');
+  res.json({ success: true, place });
 }));
 
 // ---------------------------------------------------------------------------

@@ -46,4 +46,26 @@ export const api = {
 
   reanalysePlace: async (id) =>
     (await request(`/places/${id}/reanalyse`, { method: 'POST', fallbackError: 'Failed to reanalyse.' })).place,
+
+  // A place that is really an aggregator or article. Returns the new source.
+  convertPlaceToSource: async (id) =>
+    (await request(`/places/${id}/convert-to-source`, { method: 'POST', fallbackError: 'Failed to move to sources.' })).source,
+
+  // Sources: pages that are read to find places and events.
+  listSources: (status = 'active') =>
+    request(`/sources?status=${status}`, { fallbackError: 'Failed to load sources' }),
+
+  // patch: any of { userRating, userComment, name }.
+  updateSource: async (id, patch, fallbackError) =>
+    (await request(`/sources/${id}`, { method: 'PATCH', body: patch, fallbackError })).source,
+
+  rejectSource: async (id) =>
+    (await request(`/sources/${id}`, { method: 'DELETE', fallbackError: 'Failed to remove source' })).source,
+
+  restoreSource: async (id) =>
+    (await request(`/sources/${id}/restore`, { method: 'POST', fallbackError: 'Failed to restore source' })).source,
+
+  // A source that is really a place. Returns the new place.
+  convertSourceToPlace: async (id) =>
+    (await request(`/sources/${id}/convert-to-place`, { method: 'POST', fallbackError: 'Failed to move to places.' })).place,
 }

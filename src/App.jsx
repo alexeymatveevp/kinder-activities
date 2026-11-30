@@ -14,14 +14,14 @@ const CATEGORY_LABELS = {
   education: '📚 Education',
   playground: '🎠 Playground',
   festival: '🎪 Festival',
-  aggregator: '📑 Aggregator',
-  article: '📰 Article',
+  sources: '📑 Sources',
   rejected: '🗑️ Removed',
   other: '✨ Other'
 }
 
-// Categories that are toggled separately (not in main filter list)
-const TOGGLE_CATEGORIES = ['aggregator', 'article']
+// Sidebar views that are not place categories: the list of sources, and
+// what the user removed.
+const SPECIAL_VIEWS = ['sources', 'rejected']
 
 const CATEGORY_ICONS = {
   zoo: '🦁',
@@ -31,7 +31,6 @@ const CATEGORY_ICONS = {
   education: '📚',
   playground: '🎠',
   festival: '🎪',
-  aggregator: '📑',
   other: '✨'
 }
 
@@ -50,7 +49,6 @@ const DEFAULT_CATEGORIES = [
   'cafe',
   'festival',
   'education',
-  'aggregator',
   'other',
 ]
 
@@ -155,7 +153,7 @@ function CategorySelect({ category, allCategories, onChange }) {
   )
 }
 
-function ActivityMenu({ activity, onDelete, onSetCategory, onOpenNote, onOpenName, onOpenDetails }) {
+function ActivityMenu({ activity, onDelete, onMoveToSources, onOpenNote, onOpenName, onOpenDetails }) {
   const [isOpen, setIsOpen] = useState(false)
   const menuRef = useRef(null)
   const hasNote = !!(activity.userComment && activity.userComment.trim())
@@ -211,22 +209,17 @@ function ActivityMenu({ activity, onDelete, onSetCategory, onOpenNote, onOpenNam
               📝 Add note
             </button>
           )}
-          <button
-            type="button"
-            className="activity-menu__item"
-            role="menuitem"
-            onClick={() => { close(); onSetCategory('aggregator') }}
-          >
-            📑 Mark as aggregator
-          </button>
-          <button
-            type="button"
-            className="activity-menu__item"
-            role="menuitem"
-            onClick={() => { close(); onSetCategory('article') }}
-          >
-            📰 Mark as article
-          </button>
+          {activity.url && (
+            <button
+              type="button"
+              className="activity-menu__item"
+              role="menuitem"
+              title="This is an aggregator, article or calendar, not a place"
+              onClick={() => { close(); onMoveToSources() }}
+            >
+              📑 Move to sources
+            </button>
+          )}
           <div className="activity-menu__sep" />
           <button
             type="button"
@@ -443,7 +436,7 @@ function NameModal({ activity, onSave, onClose }) {
     <div className="note-modal__overlay" onClick={onClose}>
       <div className="note-modal__dialog" onClick={(e) => e.stopPropagation()}>
         <h3 className="note-modal__title">Edit name</h3>
-        <div className="note-modal__activity">{activity.url}</div>
+        <div className="note-modal__activity">{activity.url || activity.googleMapsLink}</div>
         <input
           type="text"
           className="name-modal__input"
@@ -608,9 +601,8 @@ function DetailsModal({ activity, onClose, onSaveMapsLink, onReanalyse }) {
   const transit = formatMinutes(activity.transitMinutes)
   const distance = activity.distanceKm != null ? `${activity.distanceKm} km` : null
 
-  // Reanalyse only makes sense for a real website URL — not a maps-only entry
-  // where `url` IS the Google Maps link.
-  const canReanalyse = !!(activity.url && !isGoogleMapsUrl(activity.url) && onReanalyse)
+  // Reanalyse needs a website to crawl; a map-only place has none.
+  const canReanalyse = !!(activity.url && onReanalyse)
 
   const handleReanalyseClick = async () => {
     if (!canReanalyse || reanalysing) return
@@ -783,7 +775,7 @@ function DetailsModal({ activity, onClose, onSaveMapsLink, onReanalyse }) {
   )
 }
 
-function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, onOpenNote, onOpenName, onOpenDetails, allCategories }) {
+function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, onMoveToSources, onOpenNote, onOpenName, onOpenDetails, allCategories }) {
   const handleRemove = () => {
     onRemove(activity.id)
   }
@@ -805,7 +797,11 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
       onOpenDetails(activity)
       return
     }
-    if (!activity.url) return
+    // A place without a website has nothing to open, so show its details.
+    if (!activity.url) {
+      onOpenDetails(activity)
+      return
+    }
     window.open(activity.url, '_blank', 'noopener,noreferrer')
   }
 
@@ -819,6 +815,7 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
         return
       }
       if (activity.url) window.open(activity.url, '_blank', 'noopener,noreferrer')
+      else onOpenDetails(activity)
     }
   }
 
@@ -827,8 +824,8 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
       className="activity-list-item"
       onClick={handleRowClick}
       onKeyDown={handleRowKeyDown}
-      role={activity.url ? 'link' : undefined}
-      tabIndex={activity.url ? 0 : undefined}
+      role={activity.url ? 'link' : 'button'}
+      tabIndex={0}
       title={
         activity.url
           ? `Open ${activity.url} in new tab (⌘/Ctrl+click for details)`
@@ -869,7 +866,7 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
       <ActivityMenu
         activity={activity}
         onDelete={handleRemove}
-        onSetCategory={handleCategorySelect}
+        onMoveToSources={() => onMoveToSources(activity.id)}
         onOpenNote={() => onOpenNote(activity)}
         onOpenName={() => onOpenName(activity)}
         onOpenDetails={() => onOpenDetails(activity)}
@@ -878,36 +875,87 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
   )
 }
 
-// A removed place: read-only, with a way back.
-function RejectedCard({ activity, onRestore }) {
+// A removed place or source: read-only, with a way back.
+function RejectedCard({ item, kind, onRestore }) {
+  const name = (kind === 'source' ? item.name : item.shortName) || 'Unnamed'
+  const link = item.url || item.googleMapsLink
   return (
     <article className="activity-list-item activity-list-item--rejected">
       <div className="activity-list-item__name">
-        <span className="activity-list-item__name-text">
-          {activity.shortName || 'Unnamed Activity'}
-        </span>
+        <span className="activity-list-item__name-text">{name}</span>
       </div>
-      {activity.url && (
+      {kind === 'source' && <span className="activity-list-item__tag">Source</span>}
+      {link && (
         <a
           className="activity-list-item__rejected-url"
-          href={activity.url}
+          href={link}
           target="_blank"
           rel="noopener noreferrer"
-          title={activity.url}
+          title={link}
         >
-          {activity.url}
+          {link}
         </a>
       )}
-      {activity.rejectedAt && (
-        <span className="activity-list-item__rejected-date">Removed {activity.rejectedAt}</span>
+      {item.rejectedAt && (
+        <span className="activity-list-item__rejected-date">Removed {item.rejectedAt}</span>
       )}
       <button
         type="button"
         className="activity-list-item__restore"
-        onClick={() => onRestore(activity.id)}
-        title="Put this activity back in the list"
+        onClick={() => onRestore(item.id)}
+        title="Put this back in the list"
       >
         ↩️ Restore
+      </button>
+    </article>
+  )
+}
+
+// A source: a calendar, blog or aggregator that is read to find places and
+// events. It can be rated, annotated, moved to places or removed.
+function SourceCard({ source, onRatingChange, onOpenNote, onMoveToPlaces, onRemove }) {
+  const hasNote = !!(source.userComment && source.userComment.trim())
+  return (
+    <article className="activity-list-item activity-list-item--source">
+      <div className="activity-list-item__name">
+        <a
+          className="activity-list-item__name-text activity-list-item__source-link"
+          href={source.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={source.url}
+        >
+          {source.name || source.url}
+        </a>
+      </div>
+
+      <StarRating rating={source.userRating} onRate={(rating) => onRatingChange(source.id, rating)} />
+
+      <button
+        type="button"
+        className="activity-list-item__note"
+        onClick={() => onOpenNote(source)}
+        title={hasNote ? 'Click to edit note' : 'Add a note'}
+      >
+        <span className="activity-list-item__note-icon" aria-hidden="true">📝</span>
+        <span className="activity-list-item__note-text">{hasNote ? source.userComment : 'Add note'}</span>
+      </button>
+
+      <button
+        type="button"
+        className="activity-list-item__restore"
+        onClick={() => onMoveToPlaces(source.id)}
+        title="This is a real place, not a source"
+      >
+        📍 Move to places
+      </button>
+      <button
+        type="button"
+        className="activity-list-item__restore"
+        onClick={() => onRemove(source.id)}
+        title="Remove this source"
+      >
+        🗑️ Remove
       </button>
     </article>
   )
@@ -921,6 +969,14 @@ function matchesSearch(activity, query) {
     activity.url?.toLowerCase().includes(query) ||
     activity.address?.toLowerCase().includes(query) ||
     activity.services?.some(s => s.toLowerCase().includes(query))
+  )
+}
+
+function matchesSourceSearch(source, query) {
+  return (
+    source.name?.toLowerCase().includes(query) ||
+    source.url?.toLowerCase().includes(query) ||
+    source.userComment?.toLowerCase().includes(query)
   )
 }
 
@@ -952,6 +1008,10 @@ function App() {
   // Places the user removed. Kept on record so research never proposes them
   // again; shown in the "Removed" view, where they can be restored.
   const [rejected, setRejected] = useState([])
+  // Sources (calendars, blogs, aggregators) and the removed ones.
+  const [sources, setSources] = useState([])
+  const [rejectedSources, setRejectedSources] = useState([])
+  const [sourceNoteId, setSourceNoteId] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
   const [activeCategory, setActiveCategory] = useState('all')
@@ -1098,12 +1158,16 @@ function App() {
     setError(null)
 
     try {
-      const [active, removed] = await Promise.all([
+      const [active, removed, activeSources, removedSources] = await Promise.all([
         api.listPlaces('active'),
         api.listPlaces('rejected'),
+        api.listSources('active'),
+        api.listSources('rejected'),
       ])
       setActivities(active)
       setRejected(removed)
+      setSources(activeSources)
+      setRejectedSources(removedSources)
     } catch (err) {
       console.error('Error fetching activities:', err)
       setError('Failed to load activities. Please check your connection.')
@@ -1125,21 +1189,18 @@ function App() {
   // Categories for sidebar filter (includes 'all')
   const categories = useMemo(() => {
     const cats = new Set(activities.map(a => a.category || 'other'))
-    // Exclude toggle categories from main filter list
-    const mainCats = Array.from(cats).filter(c => !TOGGLE_CATEGORIES.includes(c)).sort()
-    return ['all', 'unrated', 'starred', ...mainCats]
+    return ['all', 'unrated', 'starred', ...Array.from(cats).sort()]
   }, [activities])
   
   const filteredActivities = useMemo(() => {
     let result = activities
     
     // Filter by category or special filters
-    if (activeCategory === 'unrated') {
-      // Not starred: exclude aggregator and article by default
-      result = result.filter(a => {
-        const cat = a.category || 'other'
-        return !a.userRating && !TOGGLE_CATEGORIES.includes(cat)
-      })
+    if (SPECIAL_VIEWS.includes(activeCategory)) {
+      // These views list sources or removed items, not places.
+      result = []
+    } else if (activeCategory === 'unrated') {
+      result = result.filter(a => !a.userRating)
     } else if (activeCategory === 'starred') {
       // Starred: show only rated activities
       result = result.filter(a => a.userRating)
@@ -1161,22 +1222,43 @@ function App() {
     )
   }, [activities, activeCategory, searchQuery])
   
-  // The "Removed" view: rejected places, newest removal first.
+  // The "Removed" view: rejected places and sources, newest removal first.
   const showingRejected = activeCategory === 'rejected'
   const filteredRejected = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    const result = query ? rejected.filter(a => matchesSearch(a, query)) : rejected
-    return [...result].sort((a, b) =>
-      (b.rejectedAt || '').localeCompare(a.rejectedAt || '')
+    const all = [
+      ...rejected.map(item => ({ kind: 'place', item })),
+      ...rejectedSources.map(item => ({ kind: 'source', item })),
+    ]
+    const result = query
+      ? all.filter(({ kind, item }) => (kind === 'source' ? matchesSourceSearch(item, query) : matchesSearch(item, query)))
+      : all
+    return result.sort((a, b) =>
+      (b.item.rejectedAt || '').localeCompare(a.item.rejectedAt || '')
     )
-  }, [rejected, searchQuery])
+  }, [rejected, rejectedSources, searchQuery])
+  const removedCount = rejected.length + rejectedSources.length
+
+  // The "Sources" view, best rated first.
+  const showingSources = activeCategory === 'sources'
+  const filteredSources = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    const result = query ? sources.filter(s => matchesSourceSearch(s, query)) : sources
+    return [...result].sort((a, b) =>
+      (b.userRating || 0) - (a.userRating || 0) || (a.name || '').localeCompare(b.name || '')
+    )
+  }, [sources, searchQuery])
+
+  const visibleCount = showingRejected
+    ? filteredRejected.length
+    : showingSources ? filteredSources.length : filteredActivities.length
 
   const stats = useMemo(() => ({
     total: activities.length,
     categories: new Set(activities.map(a => a.category)).size,
-    visible: showingRejected ? filteredRejected.length : filteredActivities.length,
+    visible: visibleCount,
     rated: activities.filter(a => a.userRating).length
-  }), [activities, filteredActivities, filteredRejected, showingRejected])
+  }), [activities, visibleCount])
 
   // Replace one place in local state with the version the server returned.
   const replacePlace = useCallback((place) => {
@@ -1232,6 +1314,82 @@ function App() {
       alert('Failed to update comment. Please try again.')
     }
   }, [replacePlace])
+
+  // ---- Sources ----
+
+  const replaceSource = useCallback((source) => {
+    setSources(prev => prev.map(s => (s.id === source.id ? source : s)))
+  }, [])
+
+  const handleSourceRatingChange = useCallback(async (id, rating) => {
+    try {
+      replaceSource(await api.updateSource(id, { userRating: rating }, 'Failed to update rating'))
+    } catch (error) {
+      console.error('Error updating source rating:', error)
+      alert('Failed to update rating. Please try again.')
+    }
+  }, [replaceSource])
+
+  const handleSourceCommentChange = useCallback(async (id, comment) => {
+    try {
+      replaceSource(await api.updateSource(id, { userComment: comment }, 'Failed to update note'))
+    } catch (error) {
+      console.error('Error updating source note:', error)
+      alert('Failed to update note. Please try again.')
+    }
+  }, [replaceSource])
+
+  const handleRemoveSource = useCallback(async (id) => {
+    try {
+      const source = await api.rejectSource(id)
+      setSources(prev => prev.filter(s => s.id !== id))
+      setRejectedSources(prev => [source, ...prev.filter(s => s.id !== id)])
+    } catch (error) {
+      console.error('Error removing source:', error)
+      alert('Failed to remove source. Please try again.')
+    }
+  }, [])
+
+  const handleRestoreSource = useCallback(async (id) => {
+    try {
+      const source = await api.restoreSource(id)
+      setRejectedSources(prev => prev.filter(s => s.id !== id))
+      setSources(prev => [source, ...prev.filter(s => s.id !== id)])
+    } catch (error) {
+      console.error('Error restoring source:', error)
+      alert('Failed to restore source. Please try again.')
+    }
+  }, [])
+
+  // A place that is really an aggregator or article leaves the places list.
+  const handleMoveToSources = useCallback(async (placeId) => {
+    try {
+      const source = await api.convertPlaceToSource(placeId)
+      setActivities(prev => prev.filter(a => a.id !== placeId))
+      setSources(prev => [source, ...prev])
+    } catch (error) {
+      console.error('Error moving place to sources:', error)
+      alert(error.message || 'Failed to move to sources.')
+    }
+  }, [])
+
+  // The reverse: a source that is really a place.
+  const handleMoveToPlaces = useCallback(async (sourceId) => {
+    try {
+      const place = await api.convertSourceToPlace(sourceId)
+      setSources(prev => prev.filter(s => s.id !== sourceId))
+      setActivities(prev => [place, ...prev])
+    } catch (error) {
+      console.error('Error moving source to places:', error)
+      alert(error.message || 'Failed to move to places.')
+    }
+  }, [])
+
+  // The note dialog is shared with places; it only needs a name and a note.
+  const sourceNoteTarget = useMemo(() => {
+    const source = sourceNoteId != null ? sources.find(s => s.id === sourceNoteId) : null
+    return source ? { shortName: source.name, url: source.url, userComment: source.userComment } : null
+  }, [sourceNoteId, sources])
 
   const noteModalActivity = useMemo(
     () => (noteModalId != null ? activities.find(a => a.id === noteModalId) : null) || null,
@@ -1440,29 +1598,20 @@ function App() {
         </nav>
         
         <div className="sidebar-toggles">
-          <div className="sidebar-toggles-label">Other categories:</div>
+          <div className="sidebar-toggles-label">Other lists:</div>
           <div className="sidebar-toggle-buttons">
             <button
-              className={`sidebar-toggle-btn ${activeCategory === 'aggregator' ? 'active' : ''}`}
+              className={`sidebar-toggle-btn ${showingSources ? 'active' : ''}`}
               onClick={() => {
-                setActiveCategory('aggregator')
+                setActiveCategory('sources')
+                setCurrentScreen('list')
                 setIsMobileMenuOpen(false)
               }}
+              title="Calendars, blogs and aggregators that are read to find places and events"
             >
-              {CATEGORY_LABELS.aggregator}
+              {CATEGORY_LABELS.sources} ({sources.length})
             </button>
-            <button
-              className={`sidebar-toggle-btn ${activeCategory === 'article' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveCategory('article')
-                setIsMobileMenuOpen(false)
-              }}
-            >
-              {CATEGORY_LABELS.article}
-            </button>
-          </div>
-          {(rejected.length > 0 || showingRejected) && (
-            <div className="sidebar-toggle-buttons sidebar-toggle-buttons--single">
+            {(removedCount > 0 || showingRejected) && (
               <button
                 className={`sidebar-toggle-btn ${showingRejected ? 'active' : ''}`}
                 onClick={() => {
@@ -1470,12 +1619,12 @@ function App() {
                   setCurrentScreen('list')
                   setIsMobileMenuOpen(false)
                 }}
-                title="Activities you removed. They stay on record so they are not suggested again."
+                title="What you removed. It stays on record so it is not suggested again."
               >
-                {CATEGORY_LABELS.rejected} ({rejected.length})
+                {CATEGORY_LABELS.rejected} ({removedCount})
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </aside>
       
@@ -1515,14 +1664,39 @@ function App() {
             {showingRejected ? (
               filteredRejected.length > 0 ? (
                 <div className="activities-list">
-                  {filteredRejected.map((activity) => (
-                    <RejectedCard key={activity.id} activity={activity} onRestore={handleRestore} />
+                  {filteredRejected.map(({ kind, item }) => (
+                    <RejectedCard
+                      key={`${kind}:${item.id}`}
+                      item={item}
+                      kind={kind}
+                      onRestore={kind === 'source' ? handleRestoreSource : handleRestore}
+                    />
                   ))}
                 </div>
               ) : (
                 <div className="empty-state">
                   <div className="icon">🗑️</div>
                   <p>Nothing removed</p>
+                </div>
+              )
+            ) : showingSources ? (
+              filteredSources.length > 0 ? (
+                <div className="activities-list">
+                  {filteredSources.map((source) => (
+                    <SourceCard
+                      key={source.id}
+                      source={source}
+                      onRatingChange={handleSourceRatingChange}
+                      onOpenNote={(src) => setSourceNoteId(src.id)}
+                      onMoveToPlaces={handleMoveToPlaces}
+                      onRemove={handleRemoveSource}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <div className="icon">📑</div>
+                  <p>No sources yet</p>
                 </div>
               )
             ) : filteredActivities.length > 0 ? (
@@ -1534,7 +1708,7 @@ function App() {
                     onRatingChange={handleRatingChange}
                     onRemove={handleRemove}
                     onCategoryChange={handleCategoryChange}
-                    onCommentChange={handleCommentChange}
+                    onMoveToSources={handleMoveToSources}
                     onOpenNote={handleOpenNote}
                     onOpenName={handleOpenName}
                     onOpenDetails={handleOpenDetails}
@@ -1562,6 +1736,15 @@ function App() {
           }
         }}
         onClose={handleCloseNote}
+      />
+
+      <NoteModal
+        key={sourceNoteId != null ? `source-note:${sourceNoteId}` : 'source-note:closed'}
+        activity={sourceNoteTarget}
+        onSave={(text) => {
+          if (sourceNoteId != null) handleSourceCommentChange(sourceNoteId, text)
+        }}
+        onClose={() => setSourceNoteId(null)}
       />
 
       <NameModal

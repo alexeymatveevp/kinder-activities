@@ -26,10 +26,10 @@ if not _DATABASE_URL:
 
 # Identifiers stay camelCase, double-quoted everywhere — matches the JSON
 # shape served to the frontend.
-TABLE = 'activities'
+TABLE = 'places'
 
 # Lowest migration this code needs (see db/migrations).
-REQUIRED_SCHEMA_VERSION = '001'
+REQUIRED_SCHEMA_VERSION = '002'
 
 # Columns the analyser pipeline may write. Everything the user owns
 # (userRating, userComment, status, ...) is deliberately absent, so a crawl
@@ -178,6 +178,29 @@ def get_activity_by_url(url: str) -> Optional[dict]:
     return _row_to_activity(row) if row else None
 
 
+def get_activity_by_maps_link(link: str) -> Optional[dict]:
+    """Find a map-only place (one without a website) by its Google Maps link."""
+    conn = _get_conn()
+    with conn.cursor() as cur:
+        cur.execute(
+            f'SELECT * FROM {TABLE} WHERE "url" IS NULL AND "googleMapsLink" = %s',
+            (link,),
+        )
+        row = cur.fetchone()
+    conn.commit()
+    return _row_to_activity(row) if row else None
+
+
+def is_source_url(url: str) -> bool:
+    """True if the URL is saved as a source (calendar, blog, aggregator)."""
+    conn = _get_conn()
+    with conn.cursor() as cur:
+        cur.execute('SELECT 1 FROM sources WHERE url_key("url") = url_key(%s)', (url,))
+        found = cur.fetchone() is not None
+    conn.commit()
+    return found
+
+
 def insert_activity(activity: dict) -> dict:
     """Insert a new place from the given fields and return the stored row."""
     today = date.today().isoformat()
@@ -250,9 +273,10 @@ def save_or_update_activity(
     """Save analysed fields for a place. Returns (success, place, is_update).
 
     The target row is `place_id` when given, otherwise the row with the same
-    URL. If there is none, a new place is inserted. With `restore=True` a
+    URL, or for a map-only place (no URL) the row with the same Google Maps
+    link. If there is none, a new place is inserted. With `restore=True` a
     rejected place becomes active again; callers set it only when the owner
-    added the URL by hand, never for automated research.
+    added the place by hand, never for automated research.
     """
     existing = None
     if place_id is not None:
@@ -261,6 +285,8 @@ def save_or_update_activity(
             return False, activity, False
     elif activity.get('url'):
         existing = get_activity_by_url(activity['url'])
+    elif activity.get('googleMapsLink'):
+        existing = get_activity_by_maps_link(activity['googleMapsLink'])
     else:
         return False, activity, False
 
