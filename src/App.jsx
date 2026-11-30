@@ -1,11 +1,7 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import MapScreen from './MapScreen'
+import { api } from './api'
 import './App.css'
-
-// import.meta.env.BASE_URL is populated from vite.config's `base` and always
-// has a trailing slash, so this resolves to "/api" by default or
-// "/<VITE_BASE_PATH>/api" when the app is served under a sub-path.
-const API_BASE = `${import.meta.env.BASE_URL}api`
 
 const CATEGORY_LABELS = {
   all: 'All',
@@ -20,6 +16,7 @@ const CATEGORY_LABELS = {
   festival: '🎪 Festival',
   aggregator: '📑 Aggregator',
   article: '📰 Article',
+  rejected: '🗑️ Removed',
   other: '✨ Other'
 }
 
@@ -237,7 +234,7 @@ function ActivityMenu({ activity, onDelete, onSetCategory, onOpenNote, onOpenNam
             role="menuitem"
             onClick={() => { close(); onDelete() }}
           >
-            🗑️ Delete
+            🗑️ Remove
           </button>
         </div>
       )}
@@ -543,7 +540,7 @@ function MapsLinkForm({ activity, onSave, label = '🗺️ Add a Google Maps lin
     setSaving(true)
     setError(null)
     try {
-      await onSave(activity.url, trimmed)
+      await onSave(activity.id, trimmed)
       // On success, the parent re-renders with googleMapsLink set, so this
       // form is unmounted automatically.
     } catch (err) {
@@ -620,7 +617,7 @@ function DetailsModal({ activity, onClose, onSaveMapsLink, onReanalyse }) {
     setReanalysing(true)
     setReanalyseError(null)
     try {
-      await onReanalyse(activity.url)
+      await onReanalyse(activity.id)
     } catch (err) {
       setReanalyseError(err?.message || 'Reanalyse failed.')
     } finally {
@@ -743,8 +740,8 @@ function DetailsModal({ activity, onClose, onSaveMapsLink, onReanalyse }) {
             {!mapsLinkLacksCoords && editingMapsLink && (
               <MapsLinkForm
                 activity={activity}
-                onSave={async (url, link) => {
-                  await onSaveMapsLink(url, link)
+                onSave={async (id, link) => {
+                  await onSaveMapsLink(id, link)
                   setEditingMapsLink(false)
                 }}
                 label="Replace the Google Maps link"
@@ -788,11 +785,11 @@ function DetailsModal({ activity, onClose, onSaveMapsLink, onReanalyse }) {
 
 function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, onOpenNote, onOpenName, onOpenDetails, allCategories }) {
   const handleRemove = () => {
-    onRemove(activity.url)
+    onRemove(activity.id)
   }
 
   const handleCategorySelect = (newCategory) => {
-    onCategoryChange(activity.url, newCategory)
+    onCategoryChange(activity.id, newCategory)
   }
 
   const hasNote = !!(activity.userComment && activity.userComment.trim())
@@ -846,7 +843,7 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
 
       <StarRating
         rating={activity.userRating}
-        onRate={(rating) => onRatingChange(activity.url, rating)}
+        onRate={(rating) => onRatingChange(activity.id, rating)}
       />
 
       <div className="activity-list-item__category">
@@ -881,6 +878,52 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
   )
 }
 
+// A removed place: read-only, with a way back.
+function RejectedCard({ activity, onRestore }) {
+  return (
+    <article className="activity-list-item activity-list-item--rejected">
+      <div className="activity-list-item__name">
+        <span className="activity-list-item__name-text">
+          {activity.shortName || 'Unnamed Activity'}
+        </span>
+      </div>
+      {activity.url && (
+        <a
+          className="activity-list-item__rejected-url"
+          href={activity.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={activity.url}
+        >
+          {activity.url}
+        </a>
+      )}
+      {activity.rejectedAt && (
+        <span className="activity-list-item__rejected-date">Removed {activity.rejectedAt}</span>
+      )}
+      <button
+        type="button"
+        className="activity-list-item__restore"
+        onClick={() => onRestore(activity.id)}
+        title="Put this activity back in the list"
+      >
+        ↩️ Restore
+      </button>
+    </article>
+  )
+}
+
+// Case-insensitive match of a lower-cased query against a place's text fields.
+function matchesSearch(activity, query) {
+  return (
+    activity.shortName?.toLowerCase().includes(query) ||
+    activity.description?.toLowerCase().includes(query) ||
+    activity.url?.toLowerCase().includes(query) ||
+    activity.address?.toLowerCase().includes(query) ||
+    activity.services?.some(s => s.toLowerCase().includes(query))
+  )
+}
+
 function LoadingSpinner() {
   return (
     <div className="loading-container">
@@ -906,13 +949,16 @@ function ErrorMessage({ message, onRetry }) {
 
 function App() {
   const [activities, setActivities] = useState([])
+  // Places the user removed. Kept on record so research never proposes them
+  // again; shown in the "Removed" view, where they can be restored.
+  const [rejected, setRejected] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
   const [activeCategory, setActiveCategory] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
-  const [noteModalUrl, setNoteModalUrl] = useState(null)
-  const [nameModalUrl, setNameModalUrl] = useState(null)
-  const [detailsModalUrl, setDetailsModalUrl] = useState(null)
+  const [noteModalId, setNoteModalId] = useState(null)
+  const [nameModalId, setNameModalId] = useState(null)
+  const [detailsModalId, setDetailsModalId] = useState(null)
   const [addModalOpen, setAddModalOpen] = useState(false)
   const [currentScreen, setCurrentScreen] = useState('list') // 'list' | 'map'
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
@@ -1046,18 +1092,18 @@ function App() {
     return {}
   }
 
-  // Fetch activities from API
+  // Fetch the active places and the removed ones
   const fetchActivities = useCallback(async () => {
     setIsLoading(true)
     setError(null)
-    
+
     try {
-      const response = await fetch(`${API_BASE}/activities`)
-      if (!response.ok) {
-        throw new Error('Failed to load activities')
-      }
-      const data = await response.json()
-      setActivities(data)
+      const [active, removed] = await Promise.all([
+        api.listPlaces('active'),
+        api.listPlaces('rejected'),
+      ])
+      setActivities(active)
+      setRejected(removed)
     } catch (err) {
       console.error('Error fetching activities:', err)
       setError('Failed to load activities. Please check your connection.')
@@ -1070,7 +1116,7 @@ function App() {
   useEffect(() => {
     fetchActivities()
   }, [fetchActivities])
-  
+
   // All unique categories from activities (for CategorySelect)
   const allCategories = useMemo(() => {
     return Array.from(new Set(activities.map(a => a.category).filter(Boolean)))
@@ -1104,13 +1150,7 @@ function App() {
     // Filter by search query
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase()
-      result = result.filter(a =>
-        a.shortName?.toLowerCase().includes(query) ||
-        a.description?.toLowerCase().includes(query) ||
-        a.url?.toLowerCase().includes(query) ||
-        a.address?.toLowerCase().includes(query) ||
-        a.services?.some(s => s.toLowerCase().includes(query))
-      )
+      result = result.filter(a => matchesSearch(a, query))
     }
 
     // Sort by lastUpdated descending (most recently touched first).
@@ -1121,251 +1161,146 @@ function App() {
     )
   }, [activities, activeCategory, searchQuery])
   
+  // The "Removed" view: rejected places, newest removal first.
+  const showingRejected = activeCategory === 'rejected'
+  const filteredRejected = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    const result = query ? rejected.filter(a => matchesSearch(a, query)) : rejected
+    return [...result].sort((a, b) =>
+      (b.rejectedAt || '').localeCompare(a.rejectedAt || '')
+    )
+  }, [rejected, searchQuery])
+
   const stats = useMemo(() => ({
     total: activities.length,
     categories: new Set(activities.map(a => a.category)).size,
-    visible: filteredActivities.length,
+    visible: showingRejected ? filteredRejected.length : filteredActivities.length,
     rated: activities.filter(a => a.userRating).length
-  }), [activities, filteredActivities])
+  }), [activities, filteredActivities, filteredRejected, showingRejected])
 
-  const handleRatingChange = useCallback(async (url, rating) => {
+  // Replace one place in local state with the version the server returned.
+  const replacePlace = useCallback((place) => {
+    setActivities(prev => prev.map(a => (a.id === place.id ? place : a)))
+  }, [])
+
+  const handleRatingChange = useCallback(async (id, rating) => {
     try {
-      const response = await fetch(`${API_BASE}/activities/rating`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, rating })
-      })
-      
-      if (!response.ok) {
-        throw new Error('Failed to update rating')
-      }
-      
-      const { activity } = await response.json()
-      
-      // Update local state
-      setActivities(prev => prev.map(a => 
-        a.url === url ? { ...a, userRating: activity.userRating } : a
-      ))
+      replacePlace(await api.updatePlace(id, { userRating: rating }, 'Failed to update rating'))
     } catch (error) {
       console.error('Error updating rating:', error)
       alert('Failed to update rating. Please try again.')
     }
-  }, [])
+  }, [replacePlace])
 
-  const handleRemove = useCallback(async (url) => {
+  // Removing moves the place to the "Removed" view; it can be restored there.
+  const handleRemove = useCallback(async (id) => {
     try {
-      const response = await fetch(`${API_BASE}/activities`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
-      })
-      
-      if (!response.ok) {
-        throw new Error('Failed to remove activity')
-      }
-      
-      // Update local state - remove the activity
-      setActivities(prev => prev.filter(a => a.url !== url))
+      const place = await api.rejectPlace(id)
+      setActivities(prev => prev.filter(a => a.id !== id))
+      setRejected(prev => [place, ...prev.filter(a => a.id !== id)])
     } catch (error) {
       console.error('Error removing activity:', error)
       alert('Failed to remove activity. Please try again.')
     }
   }, [])
 
-  const handleCategoryChange = useCallback(async (url, category) => {
+  const handleRestore = useCallback(async (id) => {
     try {
-      const response = await fetch(`${API_BASE}/activities/category`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, category })
-      })
-      
-      if (!response.ok) {
-        throw new Error('Failed to update category')
-      }
-      
-      const { activity } = await response.json()
-      
-      // Update local state
-      setActivities(prev => prev.map(a => 
-        a.url === url ? { ...a, category: activity.category } : a
-      ))
+      const place = await api.restorePlace(id)
+      setRejected(prev => prev.filter(a => a.id !== id))
+      setActivities(prev => [place, ...prev.filter(a => a.id !== id)])
+    } catch (error) {
+      console.error('Error restoring activity:', error)
+      alert('Failed to restore activity. Please try again.')
+    }
+  }, [])
+
+  const handleCategoryChange = useCallback(async (id, category) => {
+    try {
+      replacePlace(await api.updatePlace(id, { category }, 'Failed to update category'))
     } catch (error) {
       console.error('Error updating category:', error)
       alert('Failed to update category. Please try again.')
     }
-  }, [])
+  }, [replacePlace])
 
-  const handleCommentChange = useCallback(async (url, comment) => {
+  const handleCommentChange = useCallback(async (id, comment) => {
     try {
-      const response = await fetch(`${API_BASE}/activities/comment`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, comment })
-      })
-      
-      if (!response.ok) {
-        throw new Error('Failed to update comment')
-      }
-      
-      const { activity } = await response.json()
-      
-      // Update local state
-      setActivities(prev => prev.map(a => 
-        a.url === url ? { ...a, userComment: activity.userComment } : a
-      ))
+      replacePlace(await api.updatePlace(id, { userComment: comment }, 'Failed to update comment'))
     } catch (error) {
       console.error('Error updating comment:', error)
       alert('Failed to update comment. Please try again.')
     }
-  }, [])
+  }, [replacePlace])
 
   const noteModalActivity = useMemo(
-    () => (noteModalUrl ? activities.find(a => a.url === noteModalUrl) : null) || null,
-    [noteModalUrl, activities]
+    () => (noteModalId != null ? activities.find(a => a.id === noteModalId) : null) || null,
+    [noteModalId, activities]
   )
 
   const handleOpenNote = useCallback((activity) => {
-    setNoteModalUrl(activity.url)
+    setNoteModalId(activity.id)
   }, [])
 
   const handleCloseNote = useCallback(() => {
-    setNoteModalUrl(null)
+    setNoteModalId(null)
   }, [])
 
   const nameModalActivity = useMemo(
-    () => (nameModalUrl ? activities.find(a => a.url === nameModalUrl) : null) || null,
-    [nameModalUrl, activities]
+    () => (nameModalId != null ? activities.find(a => a.id === nameModalId) : null) || null,
+    [nameModalId, activities]
   )
 
   const handleOpenName = useCallback((activity) => {
-    setNameModalUrl(activity.url)
+    setNameModalId(activity.id)
   }, [])
 
   const handleCloseName = useCallback(() => {
-    setNameModalUrl(null)
+    setNameModalId(null)
   }, [])
 
   const detailsModalActivity = useMemo(
-    () => (detailsModalUrl ? activities.find(a => a.url === detailsModalUrl) : null) || null,
-    [detailsModalUrl, activities]
+    () => (detailsModalId != null ? activities.find(a => a.id === detailsModalId) : null) || null,
+    [detailsModalId, activities]
   )
 
   const handleOpenDetails = useCallback((activity) => {
-    setDetailsModalUrl(activity.url)
+    setDetailsModalId(activity.id)
   }, [])
 
   const handleCloseDetails = useCallback(() => {
-    setDetailsModalUrl(null)
+    setDetailsModalId(null)
   }, [])
 
-  const handleNameChange = useCallback(async (url, name) => {
+  const handleNameChange = useCallback(async (id, name) => {
     try {
-      const response = await fetch(`${API_BASE}/activities/name`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, name })
-      })
-
-      if (!response.ok) {
-        throw new Error('Failed to update name')
-      }
-
-      const { activity } = await response.json()
-
-      // Update local state
-      setActivities(prev => prev.map(a =>
-        a.url === url ? { ...a, shortName: activity.shortName } : a
-      ))
+      replacePlace(await api.updatePlace(id, { shortName: name }, 'Failed to update name'))
     } catch (error) {
       console.error('Error updating name:', error)
     }
-  }, [])
+  }, [replacePlace])
 
-  const handleMapsLinkChange = useCallback(async (url, googleMapsLink) => {
-    const response = await fetch(`${API_BASE}/activities/maps-link`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, googleMapsLink })
-    })
+  // Throws on failure so the form that called it can show the server's message.
+  const handleMapsLinkChange = useCallback(async (id, googleMapsLink) => {
+    replacePlace(await api.updatePlace(id, { googleMapsLink }, 'Failed to save Google Maps link.'))
+  }, [replacePlace])
 
-    if (!response.ok) {
-      let serverError = 'Failed to save Google Maps link.'
-      try {
-        const body = await response.json()
-        if (body?.error) serverError = body.error
-      } catch { /* ignore */ }
-      throw new Error(serverError)
-    }
-
-    const { activity } = await response.json()
-
-    setActivities(prev => prev.map(a => {
-      if (a.url !== url) return a
-      const next = { ...a }
-      if (activity.googleMapsLink) {
-        next.googleMapsLink = activity.googleMapsLink
-      } else {
-        delete next.googleMapsLink
-      }
-      return next
-    }))
-  }, [])
-
-  const handleReanalyse = useCallback(async (url) => {
-    const response = await fetch(`${API_BASE}/activities/reanalyse`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-    })
-
-    if (!response.ok) {
-      let serverError = 'Failed to reanalyse.'
-      try {
-        const body = await response.json()
-        if (body?.error) serverError = body.error
-      } catch { /* ignore */ }
-      throw new Error(serverError)
-    }
-
-    const { activity } = await response.json()
-    // Replace the row entirely — every LLM-touched field may have changed.
-    setActivities(prev => prev.map(a => (a.url === url ? activity : a)))
-  }, [])
+  // Every analysed field may have changed, so the whole row is replaced.
+  const handleReanalyse = useCallback(async (id) => {
+    replacePlace(await api.reanalysePlace(id))
+  }, [replacePlace])
 
   const handleAddActivity = useCallback(async ({ url, googleMapsLink }) => {
     const body = {}
     if (url) body.url = url
     if (googleMapsLink) body.googleMapsLink = googleMapsLink
 
-    const response = await fetch(`${API_BASE}/activities`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-
-    if (!response.ok) {
-      let serverError = 'Failed to create activity.'
-      try {
-        const data = await response.json()
-        if (data?.error) serverError = data.error
-      } catch { /* ignore */ }
-      throw new Error(serverError)
-    }
-
-    const { activity } = await response.json()
-    setActivities(prev => {
-      // Replace if URL collides (idempotency safety), else prepend.
-      const idx = prev.findIndex((a) => a.url === activity.url)
-      if (idx >= 0) {
-        const next = prev.slice()
-        next[idx] = activity
-        return next
-      }
-      return [activity, ...prev]
-    })
+    const place = await api.createPlace(body)
+    // Adding a URL that was removed earlier restores it, so it may have to
+    // leave the "Removed" list.
+    setRejected(prev => prev.filter(a => a.id !== place.id))
+    setActivities(prev => [place, ...prev.filter(a => a.id !== place.id)])
   }, [])
-
 
   // Handle Escape key: go back / reset filters / focus search
   useEffect(() => {
@@ -1526,6 +1461,21 @@ function App() {
               {CATEGORY_LABELS.article}
             </button>
           </div>
+          {(rejected.length > 0 || showingRejected) && (
+            <div className="sidebar-toggle-buttons sidebar-toggle-buttons--single">
+              <button
+                className={`sidebar-toggle-btn ${showingRejected ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveCategory('rejected')
+                  setCurrentScreen('list')
+                  setIsMobileMenuOpen(false)
+                }}
+                title="Activities you removed. They stay on record so they are not suggested again."
+              >
+                {CATEGORY_LABELS.rejected} ({rejected.length})
+              </button>
+            </div>
+          )}
         </div>
       </aside>
       
@@ -1562,11 +1512,24 @@ function App() {
               </div>
             </div>
 
-            {filteredActivities.length > 0 ? (
+            {showingRejected ? (
+              filteredRejected.length > 0 ? (
+                <div className="activities-list">
+                  {filteredRejected.map((activity) => (
+                    <RejectedCard key={activity.id} activity={activity} onRestore={handleRestore} />
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <div className="icon">🗑️</div>
+                  <p>Nothing removed</p>
+                </div>
+              )
+            ) : filteredActivities.length > 0 ? (
               <div className="activities-list">
-                {filteredActivities.map((activity, index) => (
+                {filteredActivities.map((activity) => (
                   <ActivityCard
-                    key={activity.url || index}
+                    key={activity.id}
                     activity={activity}
                     onRatingChange={handleRatingChange}
                     onRemove={handleRemove}
@@ -1591,29 +1554,29 @@ function App() {
       </main>
 
       <NoteModal
-        key={noteModalUrl || 'closed'}
+        key={noteModalId != null ? `note:${noteModalId}` : 'note:closed'}
         activity={noteModalActivity}
         onSave={(text) => {
           if (noteModalActivity) {
-            handleCommentChange(noteModalActivity.url, text)
+            handleCommentChange(noteModalActivity.id, text)
           }
         }}
         onClose={handleCloseNote}
       />
 
       <NameModal
-        key={nameModalUrl ? `name:${nameModalUrl}` : 'name:closed'}
+        key={nameModalId != null ? `name:${nameModalId}` : 'name:closed'}
         activity={nameModalActivity}
         onSave={(name) => {
           if (nameModalActivity) {
-            handleNameChange(nameModalActivity.url, name)
+            handleNameChange(nameModalActivity.id, name)
           }
         }}
         onClose={handleCloseName}
       />
 
       <DetailsModal
-        key={detailsModalUrl || 'details:closed'}
+        key={detailsModalId != null ? `details:${detailsModalId}` : 'details:closed'}
         activity={detailsModalActivity}
         onClose={handleCloseDetails}
         onSaveMapsLink={handleMapsLinkChange}

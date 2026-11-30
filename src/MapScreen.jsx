@@ -105,7 +105,7 @@ export default function MapScreen({ activities, extractCoords }) {
         {markers.map(({ activity, lat, lng }) => {
           const note = activity.userComment && activity.userComment.trim()
           return (
-            <Marker key={activity.url} position={[lat, lng]}>
+            <Marker key={activity.id} position={[lat, lng]}>
               <Popup>
                 <div className="map-popup">
                   <div className="map-popup__name">

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Script to run the analyser for all URLs in all-urls.json that:
-1. Are not yet in data.json
+1. Are not yet in the database
 2. Have contentType == "website"
 3. Are alive
 """
@@ -9,7 +9,6 @@ Script to run the analyser for all URLs in all-urls.json that:
 import json
 import asyncio
 from pathlib import Path
-from datetime import date
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -17,8 +16,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from analyser import analyse_url
-from data_service import load_activities, save_or_update_activity, normalize_url
-from db_service import format_prices_text
+from data_service import save_or_update_activity, build_place_fields, is_duplicate
 
 # Paths
 SCRIPT_DIR = Path(__file__).parent
@@ -37,19 +35,13 @@ def get_urls_to_analyse() -> list[dict]:
     """
     Find URLs that need to be analysed:
     - Present in all-urls.json
-    - NOT present in data.json
+    - Not known to the database yet. A place the owner rejected is known and
+      is never analysed again by this automated run.
     - contentType == "website"
     - alive == True
     """
-    all_urls = load_all_urls()
-    existing_activities = load_activities()
-
-    # Get normalized URLs from Google Sheets
-    existing_normalized = {normalize_url(a["url"]) for a in existing_activities}
-
-    # Filter URLs to analyse
     urls_to_analyse = []
-    for entry in all_urls:
+    for entry in load_all_urls():
         url = entry.get("url", "")
         content_type = entry.get("contentType", "unknown")
         alive = entry.get("alive", False)
@@ -62,50 +54,20 @@ def get_urls_to_analyse() -> list[dict]:
         if not alive:
             continue
 
-        # Skip if already in Google Sheets
-        if normalize_url(url) in existing_normalized:
+        # Skip if already in the database (active or rejected)
+        if is_duplicate(url):
             continue
 
         urls_to_analyse.append(entry)
-    
+
     return urls_to_analyse
 
 
 def save_analysis_result(result, url_entry: dict) -> None:
-    """Save the analysis result to Google Sheets."""
-    # Create new activity entry
-    new_activity = {
-        "url": result.url,
-        "shortName": result.short_name or url_entry.get("title", ""),
-        "alive": result.available,
-        "lastUpdated": date.today().isoformat(),
-    }
-
-    # Add optional fields if available
-    if result.category:
-        new_activity["category"] = result.category
-    if result.open_hours:
-        new_activity["openHours"] = result.open_hours
-    if result.address:
-        new_activity["address"] = result.address
-    if result.prices:
-        new_activity["price"] = format_prices_text(result.prices)
-    if result.services:
-        new_activity["services"] = result.services
-    if result.description:
-        new_activity["description"] = result.description
-    if result.age_range:
-        new_activity["ageRange"] = result.age_range
-    # Distance from home
-    if result.driving_minutes is not None:
-        new_activity["drivingMinutes"] = result.driving_minutes
-    if result.transit_minutes is not None:
-        new_activity["transitMinutes"] = result.transit_minutes
-    if result.distance_km is not None:
-        new_activity["distanceKm"] = result.distance_km
-
-    # Save only this single activity instead of rewriting all
-    save_or_update_activity(new_activity)
+    """Save the analysis result to the database."""
+    fields = build_place_fields(result, fallback_name=url_entry.get("title") or None)
+    # Automated research: never restores a rejected place.
+    save_or_update_activity(fields)
 
 
 def mark_as_visited(url: str) -> None:

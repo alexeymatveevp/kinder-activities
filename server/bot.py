@@ -23,8 +23,8 @@ from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 
 from analyser import analyse_url, CrawlResult
-from data_service import normalize_url, save_or_update_activity
-from db_service import format_prices_text
+from data_service import normalize_url, save_or_update_activity, build_place_fields, hostname_label
+from db_service import get_activity_by_url
 
 # Load environment variables
 load_dotenv()
@@ -349,92 +349,53 @@ async def check_url_alive(url: str) -> tuple[bool, str]:
 # ============================================================
 
 def save_analysis_to_data(result: CrawlResult, google_maps_link: Optional[str] = None) -> bool:
-    """Save analysis result to DB. Returns True if successful."""
-    activity = build_activity_dict(result, google_maps_link=google_maps_link)
-    success, _, _ = save_or_update_activity(activity)
+    """Save analysis result to DB. Returns True if successful.
+
+    A message to the bot is the owner adding the URL by hand, so a place that
+    was rejected earlier becomes active again (restore=True).
+    """
+    fields = build_place_fields(result, google_maps_link=google_maps_link)
+    success, _, _ = save_or_update_activity(fields, restore=True)
     return success
 
 
 def save_minimal_activity(url: str, google_maps_link: Optional[str] = None) -> bool:
     """
     Fallback save when the full analyser run failed/crashed. Stores just the
-    URL and optional Google Maps link, with shortName derived from the
-    hostname (matching build_activity_dict's fallback). Existing DB rows are
-    preserved-and-merged via save_or_update_activity, so this won't clobber
-    fields populated by an earlier successful analysis.
+    URL and optional Google Maps link. A new row gets a name derived from the
+    hostname; an existing row keeps its name and every other field.
     """
-    try:
-        host_short = url.split("/")[2].replace("www.", "")
-    except IndexError:
-        host_short = url
-    activity: dict = {
-        "url": url,
-        "shortName": host_short,
-        "alive": True,
-        "lastUpdated": date.today().isoformat(),
-    }
+    fields: dict = {"url": url}
     if google_maps_link:
-        activity["googleMapsLink"] = google_maps_link
-    success, _, _ = save_or_update_activity(activity)
+        fields["googleMapsLink"] = google_maps_link
+    if get_activity_by_url(url) is None:
+        fields["shortName"] = hostname_label(url)
+        fields["alive"] = True
+    success, _, _ = save_or_update_activity(fields, restore=True)
     return success
 
 
 def save_maps_only_entry(maps_url: str, user_name: Optional[str] = None) -> tuple[bool, str]:
     """Save a maps-only entry (no activity URL).
 
-    Uses the Maps URL itself as the row's primary key. shortName resolution
-    priority: user-typed text > parsed /maps/place/<NAME> > placeholder.
-    Returns (success, resolved_name) so the caller can craft a reply.
+    The Maps URL is stored as the row's url as well as its googleMapsLink.
+    shortName resolution priority: user-typed text > parsed /maps/place/<NAME>
+    > placeholder. Returns (success, resolved_name) so the caller can craft a
+    reply.
     """
     name = (
         (user_name or '').strip()
         or extract_place_name_from_maps_url(maps_url)
         or '📍 Map pin'
     )
-    activity = {
+    fields = {
         "url": maps_url,
         "shortName": name,
         "alive": True,
-        "lastUpdated": date.today().isoformat(),
         "googleMapsLink": maps_url,
     }
-    success, _, _ = save_or_update_activity(activity)
+    success, _, _ = save_or_update_activity(fields, restore=True)
     return success, name
-
-
-def build_activity_dict(result: CrawlResult, google_maps_link: Optional[str] = None) -> dict:
-    """Build activity dict from CrawlResult (matches run_analyser_for_all_urls.py)"""
-    activity = {
-        "url": result.url,
-        "shortName": result.short_name or result.url.split("/")[2].replace("www.", ""),
-        "alive": result.available,
-        "lastUpdated": date.today().isoformat(),
-    }
-
-    if result.category:
-        activity["category"] = result.category
-    if result.open_hours:
-        activity["openHours"] = result.open_hours
-    if result.address:
-        activity["address"] = result.address
-    if google_maps_link:
-        activity["googleMapsLink"] = google_maps_link
-    if result.prices:
-        activity["price"] = format_prices_text(result.prices)
-    if result.services:
-        activity["services"] = result.services
-    if result.description:
-        activity["description"] = result.description
-    if result.age_range:
-        activity["ageRange"] = result.age_range
-    if result.driving_minutes is not None:
-        activity["drivingMinutes"] = result.driving_minutes
-    if result.transit_minutes is not None:
-        activity["transitMinutes"] = result.transit_minutes
-    if result.distance_km is not None:
-        activity["distanceKm"] = result.distance_km
-
-    return activity
 
 
 # ============================================================

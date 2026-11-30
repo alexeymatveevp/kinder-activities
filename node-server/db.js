@@ -7,6 +7,8 @@ import dotenv from 'dotenv';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
 
+// A DATABASE_URL already present in the environment wins over .env, so tests
+// can point at a throwaway database from the command line.
 dotenv.config({ path: path.join(REPO_ROOT, '.env') });
 
 const { Pool } = pg;
@@ -21,202 +23,135 @@ if (!DATABASE_URL) {
 
 const pool = new Pool({ connectionString: DATABASE_URL });
 
-// Identifiers stay camelCase, double-quoted everywhere — matches the existing
-// JSON shape exposed to the frontend.
-const COLUMNS = [
-  'url', 'shortName', 'alive', 'createdAt', 'lastUpdated', 'category', 'openHours',
-  'address', 'googleMapsLink', 'services', 'description', 'userRating', 'drivingMinutes',
-  'transitMinutes', 'distanceKm', 'userComment', 'price',
-];
+// The schema is owned by db/migrations (applied by migrate.js before the API
+// listens). Identifiers stay camelCase, double-quoted everywhere, matching the
+// JSON shape served to the frontend.
+const TABLE = 'activities';
 
-// createdAt is excluded — written once at row creation, never updated.
-const UPDATABLE_COLUMNS = new Set(COLUMNS.filter(c => c !== 'url' && c !== 'createdAt'));
+// Fields the user may change through the API, mapped to how each is cleaned.
+const PATCHABLE = {
+  userRating: (v) => (v == null ? null : Number(v)),
+  category: (v) => v,
+  shortName: (v) => v,
+  userComment: (v) => v,
+  googleMapsLink: (v) => v,
+};
 
-async function ensureSchema() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS activities (
-      "url"             TEXT PRIMARY KEY,
-      "shortName"       TEXT NOT NULL DEFAULT '',
-      "alive"           BOOLEAN NOT NULL DEFAULT TRUE,
-      "createdAt"       TEXT NOT NULL DEFAULT '',
-      "lastUpdated"     TEXT NOT NULL DEFAULT '',
-      "category"        TEXT,
-      "openHours"       TEXT,
-      "address"         TEXT,
-      "googleMapsLink"  TEXT,
-      "services"        TEXT,
-      "description"     TEXT,
-      "userRating"      INTEGER,
-      "drivingMinutes"  INTEGER,
-      "transitMinutes"  INTEGER,
-      "distanceKm"      DOUBLE PRECISION,
-      "userComment"     TEXT,
-      "price"           TEXT
-    )
-  `);
-
-  // Forward-compatible additive migrations — kept idempotent so restarts and
-  // schema-drift scenarios stay safe.
-  await pool.query(`ALTER TABLE activities ADD COLUMN IF NOT EXISTS "createdAt" TEXT NOT NULL DEFAULT ''`);
-  await pool.query(`ALTER TABLE activities ADD COLUMN IF NOT EXISTS "googleMapsLink" TEXT`);
-  // Backfill createdAt from lastUpdated for any pre-migration rows still empty.
-  await pool.query(`UPDATE activities SET "createdAt" = "lastUpdated" WHERE "createdAt" = ''`);
+// Calendar date in the owner's time zone, so "today" doesn't flip at 01:00.
+export function todayISO() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
 }
 
-// Schema is created lazily on first query; track the in-flight promise so
-// concurrent callers share the same bootstrap.
-let schemaReadyPromise = null;
-function schemaReady() {
-  if (!schemaReadyPromise) schemaReadyPromise = ensureSchema();
-  return schemaReadyPromise;
-}
+function rowToPlace(row) {
+  if (!row || row.id == null) return null;
 
-function rowToActivity(row) {
-  if (!row || !row.url) return null;
-
-  const activity = {
-    url: row.url,
+  const place = {
+    id: row.id,
+    url: row.url || null,
     shortName: row.shortName || '',
     alive: row.alive === true,
+    status: row.status || 'active',
     createdAt: row.createdAt || '',
     lastUpdated: row.lastUpdated || '',
   };
 
-  if (row.category) activity.category = row.category;
-  if (row.openHours) activity.openHours = row.openHours;
-  if (row.address) activity.address = row.address;
-  if (row.googleMapsLink) activity.googleMapsLink = row.googleMapsLink;
+  for (const field of [
+    'category', 'openHours', 'address', 'googleMapsLink', 'description',
+    'userComment', 'price', 'ageNote', 'indoorOutdoor', 'bookingNote',
+    'checkedAt', 'rejectedAt',
+  ]) {
+    if (row[field]) place[field] = row[field];
+  }
+  for (const field of ['userRating', 'drivingMinutes', 'transitMinutes', 'distanceKm', 'ageMin']) {
+    if (row[field] != null) place[field] = row[field];
+  }
+  if (row.watched === true) place.watched = true;
   if (row.services) {
     try {
-      activity.services = JSON.parse(row.services);
+      place.services = JSON.parse(row.services);
     } catch {
-      activity.services = row.services.split(',').map(s => s.trim());
+      place.services = row.services.split(',').map((s) => s.trim());
     }
   }
-  if (row.description) activity.description = row.description;
-  if (row.userRating != null) activity.userRating = row.userRating;
-  if (row.drivingMinutes != null) activity.drivingMinutes = row.drivingMinutes;
-  if (row.transitMinutes != null) activity.transitMinutes = row.transitMinutes;
-  if (row.distanceKm != null) activity.distanceKm = row.distanceKm;
-  if (row.userComment) activity.userComment = row.userComment;
-  if (row.price) activity.price = row.price;
 
-  return activity;
+  return place;
 }
 
-function encodeValue(field, value) {
-  if (value === undefined || value === null) return null;
-  if (field === 'alive') return Boolean(value);
-  if (field === 'services') {
-    return Array.isArray(value) ? JSON.stringify(value) : String(value);
-  }
-  return value;
-}
-
-export async function getAllActivities() {
-  await schemaReady();
-  const { rows } = await pool.query('SELECT * FROM activities');
-  return rows.map(rowToActivity).filter(Boolean);
-}
-
-export async function getActivityByUrl(url) {
-  await schemaReady();
-  const { rows } = await pool.query('SELECT * FROM activities WHERE "url" = $1', [url]);
-  return rows.length ? rowToActivity(rows[0]) : null;
-}
-
-export async function updateActivityField(url, field, value) {
-  if (!UPDATABLE_COLUMNS.has(field)) {
-    throw new Error(`Unknown or non-updatable field: ${field}`);
-  }
-  await schemaReady();
-
-  // Bump lastUpdated to today on every change so the user can see what they
-  // touched recently. Skip the bump if the caller is explicitly setting
-  // lastUpdated itself (so the provided value isn't overwritten).
-  let sql;
-  let params;
-  if (field === 'lastUpdated') {
-    sql = `UPDATE activities SET "lastUpdated" = $1 WHERE "url" = $2`;
-    params = [encodeValue(field, value), url];
-  } else {
-    const today = new Date().toISOString().slice(0, 10);
-    sql = `UPDATE activities SET "${field}" = $1, "lastUpdated" = $2 WHERE "url" = $3`;
-    params = [encodeValue(field, value), today, url];
-  }
-
-  const result = await pool.query(sql, params);
-  if (result.rowCount === 0) return null;
-  return getActivityByUrl(url);
-}
-
-export async function deleteActivity(url) {
-  await schemaReady();
-  const result = await pool.query('DELETE FROM activities WHERE "url" = $1', [url]);
-  return result.rowCount > 0;
-}
-
-const QUOTED_COLUMNS = COLUMNS.map((c) => `"${c}"`).join(', ');
-const PLACEHOLDERS = COLUMNS.map((_, i) => `$${i + 1}`).join(', ');
-// On conflict, update every column except the primary key and createdAt.
-const UPDATE_SET = COLUMNS
-  .filter((c) => c !== 'url' && c !== 'createdAt')
-  .map((c) => `"${c}" = EXCLUDED."${c}"`)
-  .join(', ');
-
-const UPSERT_SQL = `
-  INSERT INTO activities (${QUOTED_COLUMNS})
-  VALUES (${PLACEHOLDERS})
-  ON CONFLICT ("url") DO UPDATE SET ${UPDATE_SET}
-`;
-
-export async function addActivity(activity) {
-  await schemaReady();
-
-  // ON CONFLICT preserves the existing row's createdAt by default (we don't
-  // include it in UPDATE_SET), but we still want createdAt to be set sensibly
-  // for *new* rows. Prefer any value already stored, then any value provided
-  // on the activity, finally fall back to lastUpdated.
-  const existingRes = await pool.query(
-    'SELECT "createdAt" FROM activities WHERE "url" = $1',
-    [activity.url]
+export async function listPlaces({ status = 'active' } = {}) {
+  const { rows } = await pool.query(
+    `SELECT * FROM ${TABLE} WHERE "status" = $1`,
+    [status],
   );
-  const existingCreatedAt = existingRes.rows[0]?.createdAt || '';
-  const lastUpdated = activity.lastUpdated || '';
-  const createdAt = existingCreatedAt
-    || activity.createdAt
-    || lastUpdated;
-
-  const params = [
-    activity.url,
-    activity.shortName || '',
-    activity.alive === false ? false : true,
-    createdAt,
-    lastUpdated,
-    activity.category ?? null,
-    activity.openHours ?? null,
-    activity.address ?? null,
-    activity.googleMapsLink ?? null,
-    activity.services ? JSON.stringify(activity.services) : null,
-    activity.description ?? null,
-    activity.userRating ?? null,
-    activity.drivingMinutes ?? null,
-    activity.transitMinutes ?? null,
-    activity.distanceKm ?? null,
-    activity.userComment ?? null,
-    activity.price ?? null,
-  ];
-  await pool.query(UPSERT_SQL, params);
-  return getActivityByUrl(activity.url);
+  return rows.map(rowToPlace).filter(Boolean);
 }
 
-export async function insertManyActivities(activities) {
-  await schemaReady();
-  // Sequential loop — each row is an idempotent UPSERT, so per-row failures
-  // don't poison the rest. Volume is low (single-VPS, ~hundreds of rows).
-  for (const a of activities) {
-    await addActivity(a);
+export async function getPlaceById(id) {
+  const { rows } = await pool.query(`SELECT * FROM ${TABLE} WHERE "id" = $1`, [id]);
+  return rows.length ? rowToPlace(rows[0]) : null;
+}
+
+// Finds a place by URL regardless of status, treating http/https, "www." and
+// trailing-slash variants as the same URL (see url_key in the migrations).
+export async function getPlaceByUrl(url) {
+  const { rows } = await pool.query(
+    `SELECT * FROM ${TABLE} WHERE url_key("url") = url_key($1)`,
+    [url],
+  );
+  return rows.length ? rowToPlace(rows[0]) : null;
+}
+
+// Applies a partial update of user-editable fields and bumps lastUpdated, so
+// the most recently touched rows sort first.
+export async function updatePlace(id, patch) {
+  const sets = [];
+  const params = [];
+  for (const [field, clean] of Object.entries(PATCHABLE)) {
+    if (!(field in patch)) continue;
+    params.push(clean(patch[field]));
+    sets.push(`"${field}" = $${params.length}`);
   }
+  if (sets.length === 0) return getPlaceById(id);
+
+  params.push(todayISO());
+  sets.push(`"lastUpdated" = $${params.length}`);
+  params.push(id);
+
+  const { rows } = await pool.query(
+    `UPDATE ${TABLE} SET ${sets.join(', ')} WHERE "id" = $${params.length} RETURNING *`,
+    params,
+  );
+  return rows.length ? rowToPlace(rows[0]) : null;
 }
 
-export { pool, ensureSchema, COLUMNS };
+// "Delete" keeps the row so research never proposes it again.
+export async function rejectPlace(id) {
+  const { rows } = await pool.query(
+    `UPDATE ${TABLE} SET "status" = 'rejected', "rejectedAt" = $1 WHERE "id" = $2 RETURNING *`,
+    [todayISO(), id],
+  );
+  return rows.length ? rowToPlace(rows[0]) : null;
+}
+
+export async function restorePlace(id) {
+  const today = todayISO();
+  const { rows } = await pool.query(
+    `UPDATE ${TABLE}
+        SET "status" = 'active', "rejectedAt" = NULL, "lastUpdated" = $1
+      WHERE "id" = $2 RETURNING *`,
+    [today, id],
+  );
+  return rows.length ? rowToPlace(rows[0]) : null;
+}
+
+// Inserts a place that needs no crawl (a bare Google Maps link).
+export async function insertPlace({ url, shortName, googleMapsLink }) {
+  const today = todayISO();
+  const { rows } = await pool.query(
+    `INSERT INTO ${TABLE} ("url", "shortName", "alive", "createdAt", "lastUpdated", "googleMapsLink")
+     VALUES ($1, $2, TRUE, $3, $3, $4) RETURNING *`,
+    [url, shortName || '', today, googleMapsLink ?? null],
+  );
+  return rowToPlace(rows[0]);
+}
+
+export { pool };

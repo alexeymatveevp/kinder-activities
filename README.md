@@ -39,7 +39,9 @@ createuser kinder
 createdb -O kinder kinder_activities_dev
 ```
 
-and set `DATABASE_URL=postgresql://kinder@localhost:5432/kinder_activities_dev` in `.env`. The Node API and Python services create the schema on first connect.
+and set `DATABASE_URL=postgresql://kinder@localhost:5432/kinder_activities_dev` in `.env`.
+
+The schema lives in `db/migrations/*.sql`. The Node API applies any new migration before it starts listening (or run `npm run migrate` by hand). The Python services never change the schema; they only check that it is recent enough, so start the API once before the bot or the enrichment scripts.
 
 ### 3. Run locally
 
@@ -50,7 +52,7 @@ npm run dev:all
 
 Open http://localhost:5173.
 
-The schema is created automatically on first connect; populate the DB via the enrichment pipeline (`npm run run`) or the Telegram bot.
+The schema is created by the migrations when the API starts; populate the DB via the enrichment pipeline (`npm run run`) or the Telegram bot.
 
 ## Deployment (self-host)
 
@@ -63,8 +65,9 @@ A minimal deployment on any Linux VPS:
 5. Set `DATABASE_URL` in `.env`.
 6. Run the API server as a long-lived process (systemd, pm2, etc.):
    ```bash
-   node node-server/server.js   # listens on :3002
+   node node-server/server.js   # applies db/migrations, then listens on :3002
    ```
+   When updating an existing install, take a `pg_dump` first, then restart the API before the bot.
 7. Configure a reverse proxy (nginx / Caddy) to serve `dist/` as static files and proxy `/api/*` → `http://localhost:3002`.
 
 ## Scripts
@@ -74,6 +77,7 @@ A minimal deployment on any Linux VPS:
 | `npm run dev:all` | Start API server + Vite frontend together |
 | `npm run dev` | Vite frontend only |
 | `npm run server` | Express API server only (:3002) |
+| `npm run migrate` | Apply pending database migrations without starting the API |
 | `npm run build` | Build the frontend for production |
 | `npm run preview` | Preview a production build locally |
 

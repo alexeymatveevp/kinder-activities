@@ -5,10 +5,15 @@ Process a single URL through the full pipeline (same as the Telegram bot):
 2. Add URL to all-urls.json
 3. Check if URL is alive
 4. Run analyser to extract info
-5. Save to Google Sheets
+5. Save to the database
 
 Usage:
-    python process-one-item.py <URL>
+    python process-one-item.py <URL> [--place-id N] [--preserve-name]
+                               [--preserve-category] [--maps-link URL]
+
+The last line of output is `RESULT_JSON:{...}` with `saved` (bool) and either
+`placeId` and `updated`, or `reason`. The exit code is 0 when the place was
+saved and 2 when it was not; the API (node-server/server.js) relies on both.
 """
 
 import argparse
@@ -24,8 +29,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from analyser import analyse_url
-from data_service import normalize_url, save_or_update_activity
-from db_service import format_prices_text
+from data_service import normalize_url, save_or_update_activity, build_place_fields
 
 # Paths
 SCRIPT_DIR = Path(__file__).parent
@@ -35,6 +39,9 @@ ALL_URLS_FILE = DATA_DIR / "all-urls.json"
 # Request settings for alive check
 TIMEOUT = 10
 USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+
+# Prefix of the machine-readable last line; mirrored in node-server/server.js.
+RESULT_PREFIX = "RESULT_JSON:"
 
 
 # ============================================================
@@ -128,58 +135,6 @@ async def check_url_alive(url: str) -> tuple[bool, str]:
 
 
 # ============================================================
-# Save to Google Sheets
-# ============================================================
-
-def build_activity_dict(
-    result,
-    preserve_name: bool = False,
-    preserve_category: bool = False,
-    google_maps_link: str | None = None,
-) -> dict:
-    """Build the activity dict to pass to save_or_update_activity.
-
-    `preserve_name` / `preserve_category` omit the corresponding key from the
-    dict — `update_activity`'s {**current, **updates} merge then keeps the
-    existing value untouched. Used by the Reanalyse flow to protect manual
-    edits to shortName / category.
-
-    `google_maps_link` (optional) is included when the caller wants to attach
-    a Maps link to the row alongside the analysed data.
-    """
-    activity = {
-        "url": result.url,
-        "alive": result.available,
-        "lastUpdated": date.today().isoformat(),
-    }
-    if not preserve_name:
-        activity["shortName"] = result.short_name or result.url.split("/")[2].replace("www.", "")
-    if not preserve_category and result.category:
-        activity["category"] = result.category
-    if result.open_hours:
-        activity["openHours"] = result.open_hours
-    if result.address:
-        activity["address"] = result.address
-    if google_maps_link:
-        activity["googleMapsLink"] = google_maps_link
-    if result.prices:
-        activity["price"] = format_prices_text(result.prices)
-    if result.services:
-        activity["services"] = result.services
-    if result.description:
-        activity["description"] = result.description
-    if result.age_range:
-        activity["ageRange"] = result.age_range
-    if result.driving_minutes is not None:
-        activity["drivingMinutes"] = result.driving_minutes
-    if result.transit_minutes is not None:
-        activity["transitMinutes"] = result.transit_minutes
-    if result.distance_km is not None:
-        activity["distanceKm"] = result.distance_km
-    return activity
-
-
-# ============================================================
 # Pipeline
 # ============================================================
 
@@ -188,7 +143,14 @@ async def process_url(
     preserve_name: bool = False,
     preserve_category: bool = False,
     google_maps_link: str | None = None,
-) -> None:
+    place_id: int | None = None,
+) -> dict:
+    """Run the pipeline for one URL and return the outcome.
+
+    The result is {"saved": True, "placeId": ..., "updated": ...} or
+    {"saved": False, "reason": ...}. `place_id` pins the row to update (the
+    Reanalyse flow); without it the row is found by URL or created.
+    """
     # Step 1: Check if URL exists in all-urls.json
     if url_exists_in_all_urls(url):
         print(f"ℹ️  URL already in database: {url}")
@@ -207,12 +169,12 @@ async def process_url(
     if not is_alive:
         print(f"❌ Website is not accessible: {url}")
         print("   The URL has been saved but cannot be analyzed right now.")
-        return
+        return {"saved": False, "reason": "The website is not accessible right now."}
 
     if content_type != "website":
         print(f"⚠️  URL is not a website (type: {content_type}): {url}")
         print("   Only HTML websites can be analyzed.")
-        return
+        return {"saved": False, "reason": f"Not a website (type: {content_type}); only HTML pages can be analysed."}
 
     print(f"✅ Website is alive (type: {content_type})")
 
@@ -225,23 +187,25 @@ async def process_url(
         if not analysis.available or analysis.error:
             print(f"❌ Analysis failed: {url}")
             print(f"   Error: {analysis.error or 'Unknown error'}")
-            return
+            return {"saved": False, "reason": f"Analysis failed: {analysis.error or 'unknown error'}"}
 
         # Step 5: Save to DB (preserves shortName / category when those flags are set)
-        activity = build_activity_dict(
+        fields = build_place_fields(
             analysis,
             preserve_name=preserve_name,
             preserve_category=preserve_category,
             google_maps_link=google_maps_link,
         )
-        success, _, is_update = save_or_update_activity(activity)
+        # This script is run by the owner (CLI or the app's Add / Reanalyse),
+        # so a previously rejected place comes back.
+        success, place, is_update = save_or_update_activity(fields, place_id=place_id, restore=True)
 
         if success:
             action = "Updated" if is_update else "Saved"
-            print(f"\n✅ {action} to Google Sheets!")
+            print(f"\n✅ {action} in the database!")
         else:
-            print(f"\n❌ Failed to save to Google Sheets")
-            return
+            print(f"\n❌ Failed to save to the database")
+            return {"saved": False, "reason": "The analysis worked but saving to the database failed."}
 
         # Print result summary
         print(f"\n{'=' * 50}")
@@ -263,10 +227,12 @@ async def process_url(
             for p in analysis.prices[:5]:
                 print(f"💰 Price:       {p['service']}: {p['price']}")
         print(f"{'=' * 50}")
+        return {"saved": True, "placeId": place["id"], "updated": is_update}
 
     except Exception as e:
         print(f"❌ Failed to analyze: {url}")
         print(f"   Error: {e}")
+        return {"saved": False, "reason": f"Analysis crashed: {e}"}
 
 
 async def main():
@@ -289,22 +255,32 @@ async def main():
         default=None,
         help="Optional Google Maps URL to attach to the activity record.",
     )
+    parser.add_argument(
+        "--place-id",
+        type=int,
+        default=None,
+        help="Update this existing place instead of looking the row up by URL.",
+    )
     args = parser.parse_args()
 
     url = args.url
     if not url.startswith("http://") and not url.startswith("https://"):
         print(f"❌ Invalid URL: {url}")
         print("   URL must start with http:// or https://")
+        print(RESULT_PREFIX + json.dumps({"saved": False, "reason": "URL must start with http:// or https://"}))
         sys.exit(1)
 
     print(f"🚀 Processing: {url}\n")
-    await process_url(
+    result = await process_url(
         url,
         preserve_name=args.preserve_name,
         preserve_category=args.preserve_category,
         google_maps_link=args.maps_link,
+        place_id=args.place_id,
     )
-    print(f"\n✅ Done!")
+    print("\n✅ Done!" if result["saved"] else "\n⚠️  Nothing was saved.")
+    print(RESULT_PREFIX + json.dumps(result, ensure_ascii=False))
+    sys.exit(0 if result["saved"] else 2)
 
 
 if __name__ == "__main__":

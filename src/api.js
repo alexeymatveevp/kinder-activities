@@ -1,0 +1,49 @@
+// All calls to the backend. Places are addressed by their numeric id.
+//
+// import.meta.env.BASE_URL is populated from vite.config's `base` and always
+// has a trailing slash, so this resolves to "/api" by default or
+// "/<VITE_BASE_PATH>/api" when the app is served under a sub-path.
+const API_BASE = `${import.meta.env.BASE_URL}api`
+
+async function request(path, { method = 'GET', body, fallbackError = 'Request failed.' } = {}) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+
+  if (!response.ok) {
+    // Prefer the server's own message; it explains validation failures.
+    let message = fallbackError
+    try {
+      const data = await response.json()
+      if (data?.error) message = data.error
+    } catch { /* not JSON: keep the fallback */ }
+    throw new Error(message)
+  }
+  return response.json()
+}
+
+export const api = {
+  // status: 'active' (the normal list) or 'rejected' (removed by the user).
+  listPlaces: (status = 'active') =>
+    request(`/places?status=${status}`, { fallbackError: 'Failed to load activities' }),
+
+  // patch: any of { userRating, category, shortName, userComment, googleMapsLink }.
+  updatePlace: async (id, patch, fallbackError) =>
+    (await request(`/places/${id}`, { method: 'PATCH', body: patch, fallbackError })).place,
+
+  // Removing keeps the place on record as "rejected"; restorePlace undoes it.
+  rejectPlace: async (id) =>
+    (await request(`/places/${id}`, { method: 'DELETE', fallbackError: 'Failed to remove activity' })).place,
+
+  restorePlace: async (id) =>
+    (await request(`/places/${id}/restore`, { method: 'POST', fallbackError: 'Failed to restore activity' })).place,
+
+  // body: { url?, googleMapsLink? }. Runs the analyser when a url is given.
+  createPlace: async (body) =>
+    (await request('/places', { method: 'POST', body, fallbackError: 'Failed to create activity.' })).place,
+
+  reanalysePlace: async (id) =>
+    (await request(`/places/${id}/reanalyse`, { method: 'POST', fallbackError: 'Failed to reanalyse.' })).place,
+}

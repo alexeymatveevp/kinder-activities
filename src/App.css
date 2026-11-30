@@ -382,6 +382,49 @@
   text-overflow: ellipsis;
 }
 
+/* A removed place in the "Removed" view: read-only row with Restore. */
+.activity-list-item--rejected {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.activity-list-item__rejected-url {
+  flex: 0 1 16rem;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.activity-list-item__rejected-date {
+  flex: 0 0 auto;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.activity-list-item__restore {
+  flex: 0 0 auto;
+  padding: 0.35rem 0.75rem;
+  border: 2px solid #ddd;
+  border-radius: 8px;
+  background: white;
+  font-family: 'Quicksand', sans-serif;
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.activity-list-item__restore:hover {
+  border-color: #4caf50;
+  color: #2e7d32;
+}
+
+.sidebar-toggle-buttons--single {
+  margin-top: 0.5rem;
+}
+
 .activity-list-item .star-rating {
   flex: 0 0 auto;
 }

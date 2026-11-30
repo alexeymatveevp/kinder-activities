@@ -5,17 +5,25 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import {
-  getAllActivities,
-  getActivityByUrl,
-  addActivity,
-  updateActivityField,
-  deleteActivity,
+  pool,
+  listPlaces,
+  getPlaceById,
+  getPlaceByUrl,
+  updatePlace,
+  rejectPlace,
+  restorePlace,
+  insertPlace,
 } from './db.js';
+import { runMigrations } from './migrate.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
 const PYTHON_BIN = path.join(REPO_ROOT, 'server', 'venv', 'bin', 'python');
-const REANALYSE_SCRIPT = path.join(REPO_ROOT, 'server', 'process-one-item.py');
+const ANALYSE_SCRIPT = path.join(REPO_ROOT, 'server', 'process-one-item.py');
+
+// The analyser script ends its output with one line carrying this prefix and
+// a JSON object: { saved, placeId?, updated?, reason? }.
+const RESULT_PREFIX = 'RESULT_JSON:';
 
 const app = express();
 const PORT = 3002;
@@ -64,279 +72,305 @@ function isGoogleMapsUrl(input) {
 app.use(cors());
 app.use(express.json());
 
-app.get('/api/activities', async (req, res) => {
-  try {
-    res.json(await getAllActivities());
-  } catch (error) {
-    console.error('Error loading activities:', error);
-    res.status(500).json({ error: 'Failed to load activities' });
+// ---------------------------------------------------------------------------
+// Shared logic
+// ---------------------------------------------------------------------------
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
   }
-});
+}
 
-app.put('/api/activities/rating', async (req, res) => {
-  try {
-    const { url, rating } = req.body;
-
-    if (!url) return res.status(400).json({ error: 'URL is required' });
-    if (rating !== null && (rating < 1 || rating > 5)) {
-      return res.status(400).json({ error: 'Rating must be between 1 and 5' });
-    }
-
-    const activity = await updateActivityField(url, 'userRating', rating);
-    if (!activity) return res.status(404).json({ error: 'Activity not found' });
-
-    res.json({ success: true, activity });
-  } catch (error) {
-    console.error('Error updating rating:', error);
-    res.status(500).json({ error: 'Failed to update rating' });
-  }
-});
-
-app.put('/api/activities/category', async (req, res) => {
-  try {
-    const { url, category } = req.body;
-
-    if (!url) return res.status(400).json({ error: 'URL is required' });
-    if (!category) return res.status(400).json({ error: 'Category is required' });
-
-    const activity = await updateActivityField(url, 'category', category);
-    if (!activity) return res.status(404).json({ error: 'Activity not found' });
-
-    res.json({ success: true, activity });
-  } catch (error) {
-    console.error('Error updating category:', error);
-    res.status(500).json({ error: 'Failed to update category' });
-  }
-});
-
-app.put('/api/activities/name', async (req, res) => {
-  try {
-    const { url, name } = req.body;
-
-    if (!url) return res.status(400).json({ error: 'URL is required' });
-
-    const shortName = name && name.trim() ? name.trim() : 'Unnamed Activity';
-    const activity = await updateActivityField(url, 'shortName', shortName);
-    if (!activity) return res.status(404).json({ error: 'Activity not found' });
-
-    res.json({ success: true, activity });
-  } catch (error) {
-    console.error('Error updating name:', error);
-    res.status(500).json({ error: 'Failed to update name' });
-  }
-});
-
-app.put('/api/activities/comment', async (req, res) => {
-  try {
-    const { url, comment } = req.body;
-
-    if (!url) return res.status(400).json({ error: 'URL is required' });
-
-    const value = comment && comment.trim() ? comment.trim() : null;
-    const activity = await updateActivityField(url, 'userComment', value);
-    if (!activity) return res.status(404).json({ error: 'Activity not found' });
-
-    res.json({ success: true, activity });
-  } catch (error) {
-    console.error('Error updating comment:', error);
-    res.status(500).json({ error: 'Failed to update comment' });
-  }
-});
-
-app.put('/api/activities/maps-link', async (req, res) => {
-  try {
-    const { url, googleMapsLink } = req.body;
-
-    if (!url) return res.status(400).json({ error: 'URL is required' });
-
-    // Empty / null clears the link; otherwise validate it's a Google Maps URL.
-    let value = null;
-    if (googleMapsLink != null && String(googleMapsLink).trim()) {
-      const trimmed = String(googleMapsLink).trim();
-      if (!isGoogleMapsUrl(trimmed)) {
-        return res.status(400).json({
-          error: 'Not a Google Maps URL. Examples: https://www.google.com/maps/...,  https://maps.app.goo.gl/...',
-        });
+// Wraps an async handler: HttpError becomes its status, anything else a 500.
+function route(label, handler) {
+  return async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return res.status(error.status).json({ error: error.message });
       }
-      value = trimmed;
+      console.error(`Error in ${label}:`, error);
+      res.status(500).json({ error: `Failed to ${label}: ${error.message || error}` });
     }
+  };
+}
 
-    const activity = await updateActivityField(url, 'googleMapsLink', value);
-    if (!activity) return res.status(404).json({ error: 'Activity not found' });
+function parseId(raw) {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Invalid id');
+  return id;
+}
 
-    res.json({ success: true, activity });
-  } catch (error) {
-    console.error('Error updating googleMapsLink:', error);
-    res.status(500).json({ error: 'Failed to update Google Maps link' });
+async function requirePlace(id) {
+  const place = await getPlaceById(id);
+  if (!place) throw new HttpError(404, 'Place not found');
+  return place;
+}
+
+async function requirePlaceByUrl(url) {
+  if (!url) throw new HttpError(400, 'URL is required');
+  const place = await getPlaceByUrl(url);
+  if (!place) throw new HttpError(404, 'Activity not found');
+  return place;
+}
+
+// Validates the user-editable fields present in `body` and returns a clean
+// patch for updatePlace().
+function cleanPatch(body) {
+  const patch = {};
+
+  if ('userRating' in body) {
+    const rating = body.userRating;
+    if (rating !== null && !(Number.isInteger(rating) && rating >= 1 && rating <= 5)) {
+      throw new HttpError(400, 'Rating must be between 1 and 5');
+    }
+    patch.userRating = rating;
   }
-});
-
-// Create a new activity. Accepts:
-//   { url }                                    -> full analyser pipeline
-//   { url, googleMapsLink }                    -> pipeline + attach maps link
-//   { googleMapsLink }                         -> maps-only entry (no crawl)
-// Rejects duplicates upfront so the user goes through Reanalyse instead.
-app.post('/api/activities', async (req, res) => {
-  // Pipeline runs ~30–60s for the URL paths — disable timeouts.
-  req.setTimeout(0);
-  res.setTimeout(0);
-
-  try {
-    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
-    const rawMaps = typeof req.body?.googleMapsLink === 'string' ? req.body.googleMapsLink.trim() : '';
-
-    if (!rawUrl && !rawMaps) {
-      return res.status(400).json({ error: 'Provide an activity URL, a Google Maps link, or both.' });
+  if ('category' in body) {
+    if (!body.category || typeof body.category !== 'string') {
+      throw new HttpError(400, 'Category is required');
     }
-
-    if (rawUrl) {
-      try {
-        const parsed = new URL(rawUrl);
-        if (!/^https?:$/.test(parsed.protocol)) throw new Error('not http(s)');
-      } catch {
-        return res.status(400).json({ error: 'Activity URL must be a valid http(s) URL.' });
-      }
-      if (isGoogleMapsUrl(rawUrl)) {
-        return res.status(400).json({
-          error: 'That URL looks like a Google Maps link — paste it into the Google Maps field instead.',
-        });
-      }
-    }
-
-    if (rawMaps && !isGoogleMapsUrl(rawMaps)) {
-      return res.status(400).json({
-        error: 'Google Maps field must be a Google Maps URL (e.g. https://www.google.com/maps/place/..., https://maps.app.goo.gl/...).',
-      });
-    }
-
-    // === Maps-only branch — no crawl, direct insert. ===
-    if (!rawUrl) {
-      const existing = await getActivityByUrl(rawMaps);
-      if (existing) {
-        return res.status(409).json({ error: 'This Google Maps location is already saved.' });
-      }
-      const today = new Date().toISOString().slice(0, 10);
-      const name = extractPlaceNameFromMapsUrl(rawMaps) || '📍 Map pin';
-      const created = await addActivity({
-        url: rawMaps,
-        shortName: name,
-        alive: true,
-        lastUpdated: today,
-        googleMapsLink: rawMaps,
-      });
-      return res.status(201).json({ success: true, activity: created });
-    }
-
-    // === Activity-URL branch — spawn the analyser pipeline. ===
-    const existing = await getActivityByUrl(rawUrl);
-    if (existing) {
-      return res.status(409).json({
-        error: 'That URL is already in your activities. Open the row and use Reanalyse to refresh it.',
-      });
-    }
-
-    const args = [REANALYSE_SCRIPT, rawUrl];
-    if (rawMaps) args.push('--maps-link', rawMaps);
-
-    const child = spawn(PYTHON_BIN, args, { cwd: REPO_ROOT, env: process.env });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
-
-    const exitCode = await new Promise((resolve, reject) => {
-      child.on('error', reject);
-      child.on('close', resolve);
-    });
-
-    if (exitCode !== 0) {
-      console.error(`Add-activity exit ${exitCode} for ${rawUrl}\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`);
-      const detail = (stderr || stdout || `exit ${exitCode}`).trim().slice(-400);
-      return res.status(500).json({ error: `Analyser failed: ${detail}` });
-    }
-
-    const created = await getActivityByUrl(rawUrl);
-    if (!created) {
-      // Pipeline succeeded but the row wasn't saved — likely a "site not accessible"
-      // / non-website outcome. Return what the script printed so the user understands.
-      const detail = (stdout || stderr || 'no row written').trim().slice(-400);
-      return res.status(422).json({ error: `Activity not saved: ${detail}` });
-    }
-    res.status(201).json({ success: true, activity: created });
-  } catch (error) {
-    console.error('Error creating activity:', error);
-    res.status(500).json({ error: `Failed to create activity: ${error.message || error}` });
+    patch.category = body.category;
   }
-});
-
-app.post('/api/activities/reanalyse', async (req, res) => {
-  // Long-running route: disable the per-request timeout so the analyser
-  // (~30–60s with crawl + LLM + distance) doesn't 504 itself.
-  req.setTimeout(0);
-  res.setTimeout(0);
-
-  try {
-    const { url } = req.body;
-    if (!url) return res.status(400).json({ error: 'URL is required' });
-    if (isGoogleMapsUrl(url)) {
-      return res.status(400).json({
-        error: "Can't reanalyse a Google Maps URL — there's nothing to crawl.",
-      });
+  if ('shortName' in body) {
+    const name = typeof body.shortName === 'string' ? body.shortName.trim() : '';
+    patch.shortName = name || 'Unnamed Activity';
+  }
+  if ('userComment' in body) {
+    const comment = typeof body.userComment === 'string' ? body.userComment.trim() : '';
+    patch.userComment = comment || null;
+  }
+  if ('googleMapsLink' in body) {
+    // Empty / null clears the link; otherwise it must be a Google Maps URL.
+    const link = body.googleMapsLink == null ? '' : String(body.googleMapsLink).trim();
+    if (link && !isGoogleMapsUrl(link)) {
+      throw new HttpError(
+        400,
+        'Not a Google Maps URL. Examples: https://www.google.com/maps/...,  https://maps.app.goo.gl/...',
+      );
     }
+    patch.googleMapsLink = link || null;
+  }
 
-    const existing = await getActivityByUrl(url);
-    if (!existing) return res.status(404).json({ error: 'Activity not found' });
+  if (Object.keys(patch).length === 0) throw new HttpError(400, 'Nothing to update');
+  return patch;
+}
 
-    const child = spawn(
-      PYTHON_BIN,
-      [REANALYSE_SCRIPT, url, '--preserve-name', '--preserve-category'],
-      { cwd: REPO_ROOT, env: process.env },
+// Runs the Python analyser and returns its exit code and parsed result line.
+async function runAnalyser(args) {
+  const child = spawn(PYTHON_BIN, [ANALYSE_SCRIPT, ...args], { cwd: REPO_ROOT, env: process.env });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+
+  const exitCode = await new Promise((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', resolve);
+  });
+
+  let result = null;
+  const line = stdout.split('\n').reverse().find((l) => l.startsWith(RESULT_PREFIX));
+  if (line) {
+    try { result = JSON.parse(line.slice(RESULT_PREFIX.length)); }
+    catch { /* leave null */ }
+  }
+  const tail = (stderr || stdout || `exit ${exitCode}`).trim().slice(-400);
+  return { exitCode, result, tail };
+}
+
+// Creates a place from { url?, googleMapsLink? }:
+//   { url }                  -> full analyser pipeline
+//   { url, googleMapsLink }  -> pipeline + attach maps link
+//   { googleMapsLink }       -> maps-only entry (no crawl)
+// A URL that was rejected earlier is restored instead of analysed again.
+// Returns { status, place, restored }.
+async function createPlace(body) {
+  const rawUrl = typeof body?.url === 'string' ? body.url.trim() : '';
+  const rawMaps = typeof body?.googleMapsLink === 'string' ? body.googleMapsLink.trim() : '';
+
+  if (!rawUrl && !rawMaps) {
+    throw new HttpError(400, 'Provide an activity URL, a Google Maps link, or both.');
+  }
+
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (!/^https?:$/.test(parsed.protocol)) throw new Error('not http(s)');
+    } catch {
+      throw new HttpError(400, 'Activity URL must be a valid http(s) URL.');
+    }
+    if (isGoogleMapsUrl(rawUrl)) {
+      throw new HttpError(
+        400,
+        'That URL looks like a Google Maps link — paste it into the Google Maps field instead.',
+      );
+    }
+  }
+
+  if (rawMaps && !isGoogleMapsUrl(rawMaps)) {
+    throw new HttpError(
+      400,
+      'Google Maps field must be a Google Maps URL (e.g. https://www.google.com/maps/place/..., https://maps.app.goo.gl/...).',
     );
+  }
 
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  const key = rawUrl || rawMaps;
+  const existing = await getPlaceByUrl(key);
+  if (existing) {
+    if (existing.status === 'rejected') {
+      return { status: 200, place: await restorePlace(existing.id), restored: true };
+    }
+    throw new HttpError(
+      409,
+      rawUrl
+        ? 'That URL is already in your activities. Open the row and use Reanalyse to refresh it.'
+        : 'This Google Maps location is already saved.',
+    );
+  }
 
-    const exitCode = await new Promise((resolve, reject) => {
-      child.on('error', reject);
-      child.on('close', resolve);
+  // Maps-only branch — no crawl, direct insert.
+  if (!rawUrl) {
+    const place = await insertPlace({
+      url: rawMaps,
+      shortName: extractPlaceNameFromMapsUrl(rawMaps) || '📍 Map pin',
+      googleMapsLink: rawMaps,
     });
-
-    if (exitCode !== 0) {
-      console.error(`Reanalyse exit ${exitCode} for ${url}\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`);
-      const detail = (stderr || stdout || `exit ${exitCode}`).trim().slice(-400);
-      return res.status(500).json({
-        error: `Reanalyse failed: ${detail}`,
-      });
-    }
-
-    const refreshed = await getActivityByUrl(url);
-    if (!refreshed) {
-      return res.status(500).json({ error: 'Activity disappeared after reanalyse' });
-    }
-    res.json({ success: true, activity: refreshed });
-  } catch (error) {
-    console.error('Error during reanalyse:', error);
-    res.status(500).json({ error: `Failed to reanalyse: ${error.message || error}` });
+    return { status: 201, place, restored: false };
   }
-});
 
-app.delete('/api/activities', async (req, res) => {
-  try {
-    const { url } = req.body;
+  // Activity-URL branch — run the analyser pipeline.
+  const args = [rawUrl];
+  if (rawMaps) args.push('--maps-link', rawMaps);
+  const { exitCode, result, tail } = await runAnalyser(args);
 
-    if (!url) return res.status(400).json({ error: 'URL is required' });
-
-    const existed = await deleteActivity(url);
-    if (!existed) return res.status(404).json({ error: 'Activity not found' });
-
-    res.json({ success: true, message: 'Activity removed successfully' });
-  } catch (error) {
-    console.error('Error removing activity:', error);
-    res.status(500).json({ error: 'Failed to remove activity' });
+  if (!result?.saved) {
+    const reason = result?.reason || tail;
+    console.error(`Add-activity failed for ${rawUrl} (exit ${exitCode}): ${reason}`);
+    throw new HttpError(422, `Activity not saved: ${reason}`);
   }
-});
+  const place = await getPlaceById(result.placeId);
+  if (!place) throw new HttpError(500, 'Activity was saved but could not be read back.');
+  return { status: 201, place, restored: false };
+}
+
+async function reanalysePlace(place) {
+  if (!place.url || isGoogleMapsUrl(place.url)) {
+    throw new HttpError(400, "Can't reanalyse a Google Maps URL — there's nothing to crawl.");
+  }
+  const { exitCode, result, tail } = await runAnalyser([
+    place.url, '--place-id', String(place.id), '--preserve-name', '--preserve-category',
+  ]);
+  if (!result?.saved) {
+    const reason = result?.reason || tail;
+    console.error(`Reanalyse failed for ${place.url} (exit ${exitCode}): ${reason}`);
+    throw new HttpError(422, `Reanalyse failed: ${reason}`);
+  }
+  return requirePlace(place.id);
+}
+
+// Add and reanalyse run ~30–60s (crawl + LLM + distance) — disable timeouts.
+function noTimeout(req, res) {
+  req.setTimeout(0);
+  res.setTimeout(0);
+}
+
+// ---------------------------------------------------------------------------
+// Routes keyed by id
+// ---------------------------------------------------------------------------
+
+app.get('/api/places', route('load places', async (req, res) => {
+  const status = req.query.status === 'rejected' ? 'rejected' : 'active';
+  res.json(await listPlaces({ status }));
+}));
+
+app.patch('/api/places/:id', route('update place', async (req, res) => {
+  const id = parseId(req.params.id);
+  const patch = cleanPatch(req.body || {});
+  const place = await updatePlace(id, patch);
+  if (!place) throw new HttpError(404, 'Place not found');
+  res.json({ success: true, place });
+}));
+
+// "Delete" rejects the place: it disappears from the list but stays on record,
+// so it is never proposed again. See POST .../restore.
+app.delete('/api/places/:id', route('remove place', async (req, res) => {
+  const place = await rejectPlace(parseId(req.params.id));
+  if (!place) throw new HttpError(404, 'Place not found');
+  res.json({ success: true, place });
+}));
+
+app.post('/api/places/:id/restore', route('restore place', async (req, res) => {
+  const place = await restorePlace(parseId(req.params.id));
+  if (!place) throw new HttpError(404, 'Place not found');
+  res.json({ success: true, place });
+}));
+
+app.post('/api/places', route('create place', async (req, res) => {
+  noTimeout(req, res);
+  const { status, place, restored } = await createPlace(req.body);
+  res.status(status).json({ success: true, place, restored });
+}));
+
+app.post('/api/places/:id/reanalyse', route('reanalyse', async (req, res) => {
+  noTimeout(req, res);
+  const place = await requirePlace(parseId(req.params.id));
+  res.json({ success: true, place: await reanalysePlace(place) });
+}));
+
+// ---------------------------------------------------------------------------
+// Older routes keyed by url. Kept so a browser tab opened before a deploy
+// keeps working; they share the logic above. To be removed once events ship.
+// ---------------------------------------------------------------------------
+
+app.get('/api/activities', route('load activities', async (req, res) => {
+  res.json(await listPlaces({ status: 'active' }));
+}));
+
+function legacyPatch(field, bodyKey) {
+  return route(`update ${bodyKey}`, async (req, res) => {
+    const existing = await requirePlaceByUrl(req.body?.url);
+    const patch = cleanPatch({ [field]: req.body[bodyKey] });
+    const activity = await updatePlace(existing.id, patch);
+    res.json({ success: true, activity });
+  });
+}
+
+app.put('/api/activities/rating', legacyPatch('userRating', 'rating'));
+app.put('/api/activities/category', legacyPatch('category', 'category'));
+app.put('/api/activities/name', legacyPatch('shortName', 'name'));
+app.put('/api/activities/comment', legacyPatch('userComment', 'comment'));
+app.put('/api/activities/maps-link', legacyPatch('googleMapsLink', 'googleMapsLink'));
+
+app.post('/api/activities', route('create activity', async (req, res) => {
+  noTimeout(req, res);
+  const { status, place } = await createPlace(req.body);
+  res.status(status).json({ success: true, activity: place });
+}));
+
+app.post('/api/activities/reanalyse', route('reanalyse', async (req, res) => {
+  noTimeout(req, res);
+  const existing = await requirePlaceByUrl(req.body?.url);
+  res.json({ success: true, activity: await reanalysePlace(existing) });
+}));
+
+app.delete('/api/activities', route('remove activity', async (req, res) => {
+  const existing = await requirePlaceByUrl(req.body?.url);
+  await rejectPlace(existing.id);
+  res.json({ success: true, message: 'Activity removed successfully' });
+}));
+
+// ---------------------------------------------------------------------------
+
+try {
+  await runMigrations(pool);
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 app.listen(PORT, () => {
   console.log(`API server running at http://localhost:${PORT}`);
