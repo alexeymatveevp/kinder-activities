@@ -253,8 +253,10 @@ fi
 info "now on $(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD)"
 
 say "6. Install and build"
-npm install --no-audit --no-fund
-(cd node-server && npm install --no-audit --no-fund)
+# npm ci installs exactly what the lock files say and never rewrites them
+# (npm install did, which left uncommitted changes behind on the server).
+npm ci --no-audit --no-fund
+(cd node-server && npm ci --no-audit --no-fund)
 npm run build
 
 # ---------------------------------------------------------------------------

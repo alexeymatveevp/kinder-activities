@@ -1,6 +1,6 @@
 # Updating the server
 
-How to move the VPS to the places / events / sources version (migrations 001 to 003). The work is done by `deploy/update-vps.sh`; you start it and answer one question.
+How to update the VPS to a new version. The work is done by `deploy/update-vps.sh`; you start it and answer one question. It was first used to move the server to the places / events / sources version (migrations 001 to 003).
 
 Everything below is typed **on the server**, in the folder that holds this project (the one with `node-server/` and `.env`).
 
@@ -13,7 +13,7 @@ git fetch origin
 ```
 
 ```bash
-git show origin/refactor/places-events-storage:deploy/update-vps.sh > /tmp/update-vps.sh
+git show origin/main:deploy/update-vps.sh > /tmp/update-vps.sh
 ```
 
 ```bash
@@ -33,7 +33,7 @@ The script is copied to `/tmp` on purpose: the update switches the code in this 
 ### 2. Run the update
 
 ```bash
-bash /tmp/update-vps.sh refactor/places-events-storage
+bash /tmp/update-vps.sh main
 ```
 
 It makes a database backup into `backups/`, then asks you to type `yes`. After that it stops the bot and the API, switches the code, builds, migrates the database, starts everything again and compares the row counts. The app is down for a minute or two.
@@ -41,7 +41,7 @@ It makes a database backup into `backups/`, then asks you to type `yes`. After t
 If the API or the bot is not a systemd service or a pm2 process, the script pauses and asks you to stop and start it by hand. To avoid that, tell it the commands:
 
 ```bash
-API_STOP='…' API_START='…' BOT_STOP='…' BOT_START='…' bash /tmp/update-vps.sh refactor/places-events-storage
+API_STOP='…' API_START='…' BOT_STOP='…' BOT_START='…' bash /tmp/update-vps.sh main
 ```
 
 ### 3. Look at the app
@@ -77,15 +77,13 @@ Then start the API and the bot the way you normally do.
 - Anything you changed in the app after the backup is lost.
 - After a restore you can run the update again later; it starts from the beginning.
 
-## After it works
+## Status
 
-Merge the branch into `main` so the server and `main` agree again:
+The update described above was carried out on 2026-11-30. The branch has since been merged, so `main` is the version running on the server, and future updates use `main`:
 
 ```bash
-git checkout main && git merge --ff-only refactor/places-events-storage
+bash /tmp/update-vps.sh main
 ```
-
-Do that on your computer and push, then on the server run `git checkout main && git pull`. No rebuild or restart is needed, because the code is identical.
 
 ## Still open
 
