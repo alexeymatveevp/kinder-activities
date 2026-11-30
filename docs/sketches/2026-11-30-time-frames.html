@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time frames sketch</title>
+<style>
+:root{
+  --page:#f7f6f2;--surface:#ffffff;--border:rgba(0,0,0,.12);--border-strong:rgba(0,0,0,.22);
+  --text-primary:#1b1b1a;--text-secondary:#5f5e5a;--text-muted:#888780;
+  --fill-primary:#1b1b1a;--on-primary:#ffffff;--bg-neutral:rgba(0,0,0,.06);
+  --bg-warning:#FAEEDA;--text-warning:#854F0B;--bg-accent:#E6F1FB;--text-accent:#185FA5;--radius:8px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --page:#161615;--surface:#222221;--border:rgba(255,255,255,.14);--border-strong:rgba(255,255,255,.26);
+    --text-primary:#f1efe8;--text-secondary:#b4b2a9;--text-muted:#888780;
+    --fill-primary:#f1efe8;--on-primary:#1b1b1a;--bg-neutral:rgba(255,255,255,.08);
+    --bg-warning:#633806;--text-warning:#FAC775;--bg-accent:#0C447C;--text-accent:#B5D4F4;
+  }
+}
+body{margin:0;background:var(--page);color:var(--text-primary);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;font-weight:500;margin:0 0 4px}
+.sub{font-size:14px;color:var(--text-secondary);margin:0 0 24px}
+h2{font-size:16px;font-weight:500;margin:28px 0 4px}
+.cap{font-size:13px;color:var(--text-secondary);margin:0 0 10px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 20px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.chip{font-size:13px;padding:5px 12px;border-radius:999px;border:1px solid var(--border-strong);color:var(--text-secondary)}
+.chip.on{background:var(--fill-primary);color:var(--on-primary);border-color:transparent}
+.row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border)}
+.row .t{flex:1;min-width:0}
+.lab{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name{font-size:14px;font-weight:500}
+.meta{font-size:12px;color:var(--text-secondary)}
+.st{font-size:12px;padding:3px 10px;border-radius:var(--radius);white-space:nowrap}
+.warn{background:var(--bg-warning);color:var(--text-warning)}
+.acc{background:var(--bg-accent);color:var(--text-accent)}
+.neu{background:var(--bg-neutral);color:var(--text-secondary)}
+.g{display:grid;grid-template-columns:170px minmax(0,1fr);gap:10px;align-items:center;margin-top:8px}
+.months{display:grid;grid-template-columns:repeat(12,1fr);font-size:11px;color:var(--text-muted)}
+.trk{position:relative;height:22px;background:var(--bg-neutral);border-radius:4px}
+.bar{position:absolute;top:5px;height:12px;border-radius:3px}
+.dot{position:absolute;top:5px;width:5px;height:12px;border-radius:2px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;font-size:12px;color:var(--text-secondary)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.note{font-size:13px;color:var(--text-secondary);margin-top:24px}
+@media (max-width:520px){.g{grid-template-columns:110px minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<h1>Time frames sketch</h1>
+<p class="sub">Proposal of 30 November 2026 for showing when events and seasonal places are open. Dates are as of that day.</p>
+
+<h2>1. List with a "when" filter and a status on every row</h2>
+<p class="cap">The filter replaces guessing from dates. "Prepare ahead" lists what needs action before its season, such as booking a campsite.</p>
+<div class="card">
+  <div class="chips">
+    <span class="chip">All</span><span class="chip">Open now</span><span class="chip on">Ending soon</span><span class="chip">Starting soon</span><span class="chip">Prepare ahead</span><span class="chip">Out of season</span>
+  </div>
+  <div class="row"><div class="t"><div class="lab name">Das Weihnachtshaus in Poing</div><div class="meta">29 Nov to 6 Jan · Poing · 7 km</div></div><span class="st warn">Ends in 37 days</span></div>
+  <div class="row"><div class="t"><div class="lab name">Münchner Eiszauber</div><div class="meta">13 Nov to 10 Jan · Stachus · ice skating</div></div><span class="st warn">Ends in 41 days</span></div>
+  <div class="row"><div class="t"><div class="lab name">Reitsberger Hof-Advent</div><div class="meta">12 to 13 Dec · Vaterstetten</div></div><span class="st acc">Starts in 12 days</span></div>
+  <div class="row"><div class="t"><div class="lab name">Skyline Park</div><div class="meta">Season from 20 Mar · 72 min drive</div></div><span class="st neu">Closed until 20 Mar</span></div>
+</div>
+
+<h2>2. Season view: the next twelve months at a glance</h2>
+<p class="cap">One line per entry. A bar is the open period; a marker is the date from which to prepare. Short events show as dots.</p>
+<div class="card">
+  <div class="g" style="margin-top:0"><div></div><div class="months"><span>Dec</span><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span></div></div>
+  <div class="g"><div class="lab">Münchner Eiszauber</div><div class="trk"><div class="bar" style="left:0;width:11%;background:#EF9F27"></div></div></div>
+  <div class="g"><div class="lab">Nikolaus steam train</div><div class="trk"><div class="dot" style="left:1.3%;background:#378ADD"></div><div class="dot" style="left:3.2%;background:#378ADD"></div></div></div>
+  <div class="g"><div class="lab">Ski area (opens 13 Dec)</div><div class="trk"><div class="bar" style="left:3.5%;width:29%;background:#378ADD"></div></div></div>
+  <div class="g"><div class="lab">Skyline Park</div><div class="trk"><div class="bar" style="left:30%;width:62%;background:#888780"></div></div></div>
+  <div class="g"><div class="lab">Example campsite</div><div class="trk"><div class="dot" style="left:12.5%;background:#D85A30"></div><div class="bar" style="left:41.7%;width:41.6%;background:#1D9E75"></div></div></div>
+  <div class="legend">
+    <span><span class="sw" style="background:#EF9F27"></span>Ending soon</span>
+    <span><span class="sw" style="background:#378ADD"></span>Starting soon</span>
+    <span><span class="sw" style="background:#1D9E75"></span>Season</span>
+    <span><span class="sw" style="background:#888780"></span>Later</span>
+    <span><span class="sw" style="background:#D85A30"></span>Booking opens</span>
+  </div>
+</div>
+
+<p class="note">The campsite line is invented to show the idea. The ski opening on 13 December comes from one calendar entry and was not confirmed on the operator's site. The end of the ski season and of the Skyline Park season were not announced, so those bar ends are approximate.</p>
+</main>
+</body>
+</html>
