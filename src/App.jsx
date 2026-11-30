@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import MapScreen from './MapScreen'
+import EventCalendar from './EventCalendar.jsx'
 import { api } from './api'
 import { timeStatus, todayInBerlin, formatDay, formatMonth } from './timeStatus'
 import './App.css'
@@ -21,6 +22,22 @@ const TYPE_VIEWS = [
   { id: 'places', icon: '📍', label: 'Places', hint: 'Fixed locations you can visit on an ordinary day' },
   { id: 'events', icon: '📅', label: 'Events', hint: 'Things with a time frame: one-day events, markets, seasons' },
   { id: 'sources', icon: '📑', label: 'Sources', hint: 'Calendars, blogs and aggregators that are read to find places and events' },
+]
+
+// Filters on the Events page by where an event stands in time. `test` gets
+// the status from timeStatus() and the event.
+const WHEN_FILTERS = [
+  { id: 'all', label: 'All', hint: 'Every event that is not over', test: () => true },
+  { id: 'open', label: 'Open now', hint: 'Running today', test: (s) => s.phase === 'open' },
+  { id: 'ending', label: 'Ending soon', hint: 'Running, and over within two weeks', test: (s) => s.endingSoon },
+  { id: 'starting', label: 'Starting soon', hint: 'Starts within the next 30 days', test: (s) => s.startingSoon },
+  { id: 'prepare', label: 'Prepare ahead', hint: 'Something to do before it starts, such as booking', test: (s) => s.prepare != null },
+  {
+    id: 'later',
+    label: 'Out of season',
+    hint: 'Seasons that are closed now and open more than 30 days from now',
+    test: (s, event) => event.kind === 'season' && s.phase === 'upcoming' && !s.startingSoon,
+  },
 ]
 
 const STAR_FILTERS = [
@@ -1124,6 +1141,8 @@ function App() {
   const [view, setView] = useState('places')
   // 'all' | 'starred' | 'unrated', applied to whichever list is shown.
   const [starFilter, setStarFilter] = useState('all')
+  // One of WHEN_FILTERS, applied to the list on the Events page.
+  const [whenFilter, setWhenFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [noteModalId, setNoteModalId] = useState(null)
   const [nameModalId, setNameModalId] = useState(null)
@@ -1336,6 +1355,25 @@ function App() {
         : (a.status.start || '').localeCompare(b.status.start || ''))
     )
   }, [liveEvents, passesStar, query])
+
+  // The Events page narrows its list further by time ("Ending soon", ...).
+  // The calendar above it is not narrowed this way: it is a time view itself.
+  const activeWhen = WHEN_FILTERS.find(f => f.id === whenFilter) || WHEN_FILTERS[0]
+  const listedEvents = useMemo(
+    () => filteredEvents.filter(({ event, status }) => activeWhen.test(status, event)),
+    [filteredEvents, activeWhen]
+  )
+  const whenCounts = useMemo(() => Object.fromEntries(WHEN_FILTERS.map(f => [
+    f.id,
+    filteredEvents.filter(({ event, status }) => f.test(status, event)).length,
+  ])), [filteredEvents])
+
+  // What the calendar marks: every event, including ones already over this
+  // month, narrowed by the search and the star filter.
+  const calendarEvents = useMemo(
+    () => events.filter(e => passesStar(e) && (!query || matchesEventSearch(e, query))),
+    [events, passesStar, query]
+  )
 
   // Sources, best rated first.
   const filteredSources = useMemo(() => {
@@ -1650,9 +1688,10 @@ function App() {
           return
         }
         
-        // Reset filters and focus search
-        setView('places')
+        // Reset filters and focus search. The Places / Events / Sources
+        // choice stays as it is.
         setStarFilter('all')
+        setWhenFilter('all')
         setSearchQuery('')
         searchInputRef.current?.focus()
       }
@@ -1715,9 +1754,9 @@ function App() {
     </div>
   )
 
-  const eventsList = (
+  const renderEventList = (items) => (
     <div className="activities-list">
-      {filteredEvents.map(({ event, status }) => (
+      {items.map(({ event, status }) => (
         <EventCard
           key={event.id}
           event={event}
@@ -1730,6 +1769,8 @@ function App() {
       ))}
     </div>
   )
+  // A search shows every matching event, whatever the "when" filter says.
+  const eventsList = renderEventList(filteredEvents)
 
   const sourcesList = (
     <div className="activities-list">
@@ -1945,12 +1986,30 @@ function App() {
                 </div>
               )
             ) : view === 'events' ? (
-              typeCounts.events > 0 ? eventsList : (
-                <div className="empty-state">
-                  <div className="icon">📅</div>
-                  <p>{liveEvents.length > 0 ? 'No events match this filter' : 'No events yet'}</p>
+              <>
+                <EventCalendar events={calendarEvents} today={today} />
+
+                <div className="when-filters" role="group" aria-label="Filter events by time">
+                  {WHEN_FILTERS.map(({ id, label, hint }) => (
+                    <button
+                      key={id}
+                      className={`when-filter ${whenFilter === id ? 'active' : ''}`}
+                      onClick={() => setWhenFilter(id)}
+                      title={hint}
+                    >
+                      {label}
+                      <span className="when-filter__count">{whenCounts[id]}</span>
+                    </button>
+                  ))}
                 </div>
-              )
+
+                {listedEvents.length > 0 ? renderEventList(listedEvents) : (
+                  <div className="empty-state">
+                    <div className="icon">📅</div>
+                    <p>{liveEvents.length > 0 ? 'No events match this filter' : 'No events yet'}</p>
+                  </div>
+                )}
+              </>
             ) : view === 'sources' ? (
               typeCounts.sources > 0 ? sourcesList : (
                 <div className="empty-state">

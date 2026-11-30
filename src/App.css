@@ -544,6 +544,256 @@
   color: #993c1d;
 }
 
+/* Events page: three months as calendar grids, above the filters and list. */
+.event-calendar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.event-calendar__month {
+  padding: 0.75rem 0.75rem 0.6rem;
+  background: white;
+  border-radius: var(--border-radius-sm);
+  box-shadow: var(--card-shadow);
+}
+
+.event-calendar__title {
+  margin: 0 0 0.5rem;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.event-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.event-calendar__weekday {
+  padding-bottom: 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.event-calendar__day {
+  position: relative;
+  min-height: 2.5rem;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.event-calendar__day--past {
+  opacity: 0.45;
+}
+
+.event-calendar__day--today {
+  box-shadow: inset 0 0 0 2px var(--accent-coral);
+}
+
+.event-calendar__day--busy {
+  background: #fff4ec;
+}
+
+.event-calendar__day--active {
+  background: #ffe6d6;
+  opacity: 1;
+  z-index: 30;
+}
+
+.event-calendar__number {
+  display: block;
+  padding-top: 0.25rem;
+  line-height: 1.2;
+}
+
+.event-calendar__day-button {
+  display: block;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+}
+
+.event-calendar__day-button:focus-visible {
+  outline: 2px solid var(--accent-sky);
+  outline-offset: 1px;
+}
+
+.event-calendar__dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  min-height: 0.6rem;
+  margin-top: 0.15rem;
+}
+
+.event-calendar__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-coral);
+}
+
+/* First or last day of a long run: a ring, not a filled dot. */
+.event-calendar__dot--start,
+.event-calendar__dot--end {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--accent-coral);
+}
+
+.event-calendar__more {
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.event-calendar__popup {
+  position: absolute;
+  top: calc(100% + 4px);
+  z-index: 40;
+  width: 16rem;
+  max-width: 80vw;
+  padding: 0.6rem 0.75rem 0.7rem;
+  background: white;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  text-align: left;
+}
+
+/* The gap between cell and pop-up must not end the hover. */
+.event-calendar__popup::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: 6px;
+}
+
+.event-calendar__popup--left {
+  left: 0;
+}
+
+.event-calendar__popup--right {
+  right: 0;
+}
+
+.event-calendar__popup-date {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.event-calendar__popup-close {
+  padding: 0 0.25rem;
+  border: none;
+  background: transparent;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.event-calendar__popup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-calendar__popup-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.event-calendar__popup-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+a.event-calendar__popup-title:hover {
+  color: var(--accent-coral);
+  text-decoration: underline;
+}
+
+.event-calendar__popup-details {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Events page: filter the list by where an event stands in time. */
+.when-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.9rem;
+}
+
+.when-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.8rem;
+  border: 2px solid #ddd;
+  border-radius: 999px;
+  background: white;
+  font-family: 'Quicksand', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.when-filter:hover {
+  border-color: #bbb;
+}
+
+.when-filter.active {
+  background: var(--accent-coral);
+  border-color: var(--accent-coral);
+  color: white;
+}
+
+.when-filter__count {
+  min-width: 1.3rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.07);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.when-filter.active .when-filter__count {
+  background: rgba(255, 255, 255, 0.28);
+}
+
 /* Heading above each type's results when a search spans all three. */
 .list-section-title {
   margin: 1.5rem 0 0.6rem;
