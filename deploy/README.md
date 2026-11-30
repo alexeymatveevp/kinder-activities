@@ -61,29 +61,21 @@ Open the app and reload it once. Check that:
 
 ## If something goes wrong
 
-The script stops at the first error and prints what to do. The safe way back is always the same, because the backup was taken before anything changed:
+The script stops at the first error and prints what to do. The way back is always the same, because the backup was taken before anything changed. With the API and the bot stopped:
 
 ```bash
-pg_restore --clean --if-exists --no-owner -d "$(grep -E '^DATABASE_URL=' .env | cut -d= -f2-)" backups/kinder-YYYYMMDD-HHMMSS.dump
+bash /tmp/update-vps.sh --restore backups/kinder-YYYYMMDD-HHMMSS.dump
 ```
 
 ```bash
 git checkout main && npm run build
 ```
 
-Then start the API and the bot the way you normally do. Anything you changed in the app after the update is lost by a restore.
+Then start the API and the bot the way you normally do.
 
-To undo only the table split while keeping edits made since (rarely needed):
-
-```bash
-psql "$(grep -E '^DATABASE_URL=' .env | cut -d= -f2-)" -c 'DROP TABLE IF EXISTS events'
-```
-
-```bash
-psql "$(grep -E '^DATABASE_URL=' .env | cut -d= -f2-)" -v ON_ERROR_STOP=1 -1 -f db/migrations/002_places_and_sources_down.sql
-```
-
-Run both while still on the new code, then `git checkout` the Release A commit and rebuild. Events are lost in that case.
+- The restore asks you to type `yes`. It removes this app's tables in whatever state they are and loads them from the backup. Nothing else in the database is touched.
+- Anything you changed in the app after the backup is lost.
+- After a restore you can run the update again later; it starts from the beginning.
 
 ## After it works
 

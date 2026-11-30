@@ -2,8 +2,12 @@
 # Updates this checkout on the server to a new version, with a database
 # backup first. Run it from the repository root ON THE SERVER:
 #
-#   bash deploy/update-vps.sh --check                 # look only, change nothing
-#   bash deploy/update-vps.sh <branch-or-tag>         # back up, update, verify
+#   bash update-vps.sh --check                 # look only, change nothing
+#   bash update-vps.sh <branch-or-tag>         # back up, update, verify
+#   bash update-vps.sh --restore <backup-file> # put the database back
+#
+# Run a copy from outside the checkout (see deploy/README.md): the update
+# switches the code in this folder, and a script must not change while it runs.
 #
 # What the update does, in order:
 #   1. pre-flight checks (tools, versions, how the API and the bot are run)
@@ -24,9 +28,11 @@ set -euo pipefail
 
 MODE="update"
 TARGET=""
+USAGE="Usage: bash update-vps.sh --check | <branch-or-tag> | --restore <backup-file>"
 case "${1:-}" in
   --check) MODE="check" ;;
-  "") echo "Usage: bash deploy/update-vps.sh --check | <branch-or-tag>" >&2; exit 2 ;;
+  --restore) MODE="restore"; TARGET="${2:-}"; [ -n "$TARGET" ] || { echo "$USAGE" >&2; exit 2; } ;;
+  "") echo "$USAGE" >&2; exit 2 ;;
   *) TARGET="$1" ;;
 esac
 
@@ -44,6 +50,40 @@ export DATABASE_URL
 DB_LABEL="$(printf '%s' "$DATABASE_URL" | sed -E 's#^[a-z]+://([^@/]*@)?##')"
 
 sql() { psql "$DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "$1"; }
+
+# ---------------------------------------------------------------------------
+# --restore <backup-file>: put this app's tables back as they were in a backup
+# made by this script. Only this app's tables are touched.
+# ---------------------------------------------------------------------------
+if [ "$MODE" = "restore" ]; then
+  for tool in psql pg_restore; do
+    command -v "$tool" >/dev/null || fail "'$tool' is not installed or not on PATH."
+  done
+  [ -s "$TARGET" ] || fail "Backup file '$TARGET' not found or empty."
+  if pgrep -f "node-server/server.js" >/dev/null 2>&1; then
+    fail "The API is running. Stop the API and the bot first, then run this again."
+  fi
+  say "Restore $TARGET into $DB_LABEL"
+  info "The backup contains: $(pg_restore -l "$TARGET" | awk '$3 == "TABLE" && $4 == "DATA" {print $6}' | paste -sd ' ' -)"
+  info "Everything changed in the app since that backup will be lost."
+  read -r -p "   Type yes to continue: " answer
+  [ "$answer" = "yes" ] || fail "Cancelled by you; nothing was changed."
+  # Remove this app's tables in whatever shape they are now, then load the
+  # backup. url_key() is kept only if the backup's tables use it.
+  sql 'DROP TABLE IF EXISTS events, sources, places, activities, schema_migrations CASCADE' >/dev/null
+  if ! pg_restore -l "$TARGET" | grep -q "url_key"; then
+    sql 'DROP FUNCTION IF EXISTS url_key(TEXT)' >/dev/null
+  fi
+  pg_restore --no-owner --exit-on-error -d "$DATABASE_URL" "$TARGET"
+  say "Restored"
+  for table in activities places sources events; do
+    if [ "$(sql "select to_regclass('public.$table') is not null")" = "t" ]; then
+      info "$table: $(sql "select count(*) from $table") rows"
+    fi
+  done
+  info "Now check out the matching code version, run 'npm run build', and start the API and the bot."
+  exit 0
+fi
 
 # ---------------------------------------------------------------------------
 say "1. Pre-flight"
@@ -79,7 +119,8 @@ elif [ "$HAS_ACTIVITIES" = "t" ]; then
 else
   fail "Neither an 'activities' nor a 'places' table exists in this database."
 fi
-[ "$HAS_MIGRATIONS" = "t" ] && info "migrations: $(sql 'select string_agg("version", ", " order by "version") from schema_migrations')"
+APPLIED_SQL="select coalesce(string_agg(\"version\", ', ' order by \"version\"), 'none') from schema_migrations"
+[ "$HAS_MIGRATIONS" = "t" ] && info "migrations: $(sql "$APPLIED_SQL")"
 
 # How are the API and the bot run?
 find_systemd_unit() {
@@ -151,9 +192,17 @@ say "2. Database backup"
 # ---------------------------------------------------------------------------
 mkdir -p backups
 BACKUP="backups/kinder-$(date +%Y%m%d-%H%M%S).dump"
-pg_dump "$DATABASE_URL" -Fc -f "$BACKUP" || fail "pg_dump failed; nothing was changed."
+# Only this app's tables, so a restore can never touch anything else that
+# might live in the same database.
+BACKUP_TABLES=()
+for table in activities places sources events schema_migrations; do
+  if [ "$(sql "select to_regclass('public.$table') is not null")" = "t" ]; then
+    BACKUP_TABLES+=(-t "public.$table")
+  fi
+done
+pg_dump "$DATABASE_URL" -Fc "${BACKUP_TABLES[@]}" -f "$BACKUP" || fail "pg_dump failed; nothing was changed."
 [ -s "$BACKUP" ] || fail "The backup file is empty; nothing was changed."
-info "saved $BACKUP ($(du -h "$BACKUP" | cut -f1))"
+info "saved $BACKUP ($(du -h "$BACKUP" | cut -f1 | tr -d ' '))"
 PREVIOUS_COMMIT="$(git rev-parse HEAD)"
 
 say "3. Confirm"
@@ -183,9 +232,9 @@ on_error() {
   cat >&2 <<EOF
    The API and the bot are stopped. Each migration is a transaction, so a
    failed one changed nothing in the database.
-   Simplest way back to exactly where you were (restores the backup, then
-   the previous code):
-     pg_restore --clean --if-exists --no-owner -d "\$DATABASE_URL" $BACKUP
+   Way back to exactly where you were (restores the backup, then the
+   previous code):
+     bash "$0" --restore $BACKUP
      git checkout $PREVIOUS_COMMIT && npm run build
    then start the API and the bot as usual. More detail: deploy/README.md
 EOF
@@ -231,7 +280,7 @@ SOURCES="$(sql 'select count(*) from sources')"
 EVENTS="$(sql 'select count(*) from events')"
 MAP_ONLY="$(sql 'select count(*) from places where "url" is null')"
 info "before: $BEFORE_TOTAL rows   after: $PLACES places + $SOURCES sources = $((PLACES + SOURCES))   ($MAP_ONLY map-only places, $EVENTS events)"
-info "migrations applied: $(sql 'select string_agg("version", ", " order by "version") from schema_migrations')"
+info "migrations applied: $(sql "$APPLIED_SQL")"
 [ "$((PLACES + SOURCES))" -eq "$BEFORE_TOTAL" ] || fail "Row counts differ. The backup is in $BACKUP; see the rollback notes in deploy/README.md."
 API_PLACES="$(curl -fsS --max-time 10 "http://localhost:$API_PORT/api/places" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')"
 info "API answers with $API_PLACES active places."
