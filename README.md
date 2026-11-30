@@ -78,6 +78,7 @@ A minimal deployment on any Linux VPS:
 | `npm run dev` | Vite frontend only |
 | `npm run server` | Express API server only (:3002) |
 | `npm run migrate` | Apply pending database migrations without starting the API |
+| `npm test` | Unit tests for the event status logic (`src/timeStatus.js`) |
 | `npm run build` | Build the frontend for production |
 | `npm run preview` | Preview a production build locally |
 
@@ -100,7 +101,7 @@ All enrichment scripts write directly to Postgres via `server/db_service.py`.
 
 | Path | Purpose |
 |------|---------|
-| Postgres `activities` table | Source of truth for activities — see [DATA_FLOW.md](DATA_FLOW.md) for schema |
+| Postgres `places`, `events`, `sources` | Source of truth — see [DATA_FLOW.md](DATA_FLOW.md) for the schema and [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md) for what belongs in it |
 | `data/all-urls.json` | All discovered URLs with status |
 | `data/serp/` | Raw Google search results |
 
@@ -121,7 +122,7 @@ All enrichment scripts write directly to Postgres via `server/db_service.py`.
                            ▼
                ┌───────────────────────┐
                │      PostgreSQL       │ ◀──── Python enrichment
-               │   (activities table)  │       (serp → crawl → LLM)
+               │ places/events/sources │       (serp → crawl → LLM)
                └───────────────────────┘ ◀──── Telegram bot (bot.py)
 ```
 

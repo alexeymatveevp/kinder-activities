@@ -20,6 +20,13 @@ import {
   setSourceStatus,
   convertPlaceToSource,
   convertSourceToPlace,
+  listEvents,
+  getEventById,
+  findDuplicateEvent,
+  countEventsForPlace,
+  insertEvent,
+  updateEvent,
+  setEventStatus,
 } from './db.js';
 import { runMigrations } from './migrate.js';
 
@@ -114,13 +121,6 @@ function parseId(raw) {
 async function requirePlace(id) {
   const place = await getPlaceById(id);
   if (!place) throw new HttpError(404, 'Place not found');
-  return place;
-}
-
-async function requirePlaceByUrl(url) {
-  if (!url) throw new HttpError(400, 'URL is required');
-  const place = await getPlaceByUrl(url);
-  if (!place) throw new HttpError(404, 'Activity not found');
   return place;
 }
 
@@ -336,6 +336,9 @@ app.post('/api/places/:id/reanalyse', route('reanalyse', async (req, res) => {
 app.post('/api/places/:id/convert-to-source', route('move place to sources', async (req, res) => {
   const place = await requirePlace(parseId(req.params.id));
   if (!place.url) throw new HttpError(400, 'A place without a website cannot be a source.');
+  if (await countEventsForPlace(place.id)) {
+    throw new HttpError(409, 'This place has events. Remove or move them before turning it into a source.');
+  }
   const source = await convertPlaceToSource(place.id);
   if (!source) throw new HttpError(404, 'Place not found');
   res.json({ success: true, source });
@@ -388,45 +391,170 @@ app.post('/api/sources/:id/convert-to-place', route('move source to places', asy
 }));
 
 // ---------------------------------------------------------------------------
-// Older routes keyed by url. Kept so a browser tab opened before a deploy
-// keeps working; they share the logic above. To be removed once events ship.
+// Events
 // ---------------------------------------------------------------------------
 
-app.get('/api/activities', route('load activities', async (req, res) => {
-  res.json(await listPlaces({ status: 'active' }));
-}));
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function legacyPatch(field, bodyKey) {
-  return route(`update ${bodyKey}`, async (req, res) => {
-    const existing = await requirePlaceByUrl(req.body?.url);
-    const patch = cleanPatch({ [field]: req.body[bodyKey] });
-    const activity = await updatePlace(existing.id, patch);
-    res.json({ success: true, activity });
-  });
+function cleanDate(value, label) {
+  if (typeof value !== 'string' || !DATE_RE.test(value)) {
+    throw new HttpError(400, `${label} must be a date in the form YYYY-MM-DD`);
+  }
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new HttpError(400, `${label} is not a real date`);
+  }
+  return value;
 }
 
-app.put('/api/activities/rating', legacyPatch('userRating', 'rating'));
-app.put('/api/activities/category', legacyPatch('category', 'category'));
-app.put('/api/activities/name', legacyPatch('shortName', 'name'));
-app.put('/api/activities/comment', legacyPatch('userComment', 'comment'));
-app.put('/api/activities/maps-link', legacyPatch('googleMapsLink', 'googleMapsLink'));
+function cleanText(value) {
+  if (value == null) return null;
+  const text = String(value).trim();
+  return text || null;
+}
 
-app.post('/api/activities', route('create activity', async (req, res) => {
-  noTimeout(req, res);
-  const { status, place } = await createPlace(req.body);
-  res.status(status).json({ success: true, activity: place });
+const EVENT_TEXT_FIELDS = [
+  'description', 'url', 'locationText', 'googleMapsLink', 'timeNote', 'prepareNote',
+  'ageNote', 'price', 'bookingNote', 'sourceUrl', 'checkedAt', 'userComment',
+];
+
+// Validates the event fields present in `body` and returns them cleaned.
+// Rules that involve several fields are checked by checkEventAsWhole().
+function cleanEventFields(body) {
+  const fields = {};
+
+  if ('title' in body) {
+    const title = cleanText(body.title);
+    if (!title) throw new HttpError(400, 'Title is required');
+    fields.title = title;
+  }
+  if ('kind' in body) {
+    if (!['event', 'season'].includes(body.kind)) {
+      throw new HttpError(400, "Kind must be 'event' or 'season'");
+    }
+    fields.kind = body.kind;
+  }
+  if ('placeId' in body) {
+    fields.placeId = body.placeId == null ? null : parseId(body.placeId);
+  }
+  for (const field of ['startDate', 'endDate', 'prepareFrom']) {
+    if (!(field in body)) continue;
+    if (body[field] == null || body[field] === '') {
+      if (field === 'startDate') throw new HttpError(400, 'A start date is required');
+      fields[field] = null;
+    } else {
+      fields[field] = cleanDate(body[field], field);
+    }
+  }
+  for (const field of ['startPrecision', 'endPrecision']) {
+    if (!(field in body)) continue;
+    if (!['day', 'month'].includes(body[field])) {
+      throw new HttpError(400, `${field} must be 'day' or 'month'`);
+    }
+    fields[field] = body[field];
+  }
+  if ('dates' in body) {
+    if (body.dates == null || (Array.isArray(body.dates) && body.dates.length === 0)) {
+      fields.dates = null;
+    } else if (!Array.isArray(body.dates)) {
+      throw new HttpError(400, 'dates must be a list of dates');
+    } else {
+      const days = [...new Set(body.dates.map((d) => cleanDate(d, 'Each entry of dates')))].sort();
+      // The individual days define the time frame.
+      fields.dates = days;
+      fields.startDate = days[0];
+      fields.endDate = days[days.length - 1];
+    }
+  }
+  if ('repeatsYearly' in body) fields.repeatsYearly = body.repeatsYearly === true;
+  if ('ageMin' in body) {
+    const age = body.ageMin;
+    if (age != null && !(Number.isInteger(age) && age >= 0 && age <= 18)) {
+      throw new HttpError(400, 'ageMin must be a whole number between 0 and 18');
+    }
+    fields.ageMin = age ?? null;
+  }
+  if ('userRating' in body) Object.assign(fields, cleanPatch({ userRating: body.userRating }));
+  for (const field of EVENT_TEXT_FIELDS) {
+    if (field in body) fields[field] = cleanText(body[field]);
+  }
+  return fields;
+}
+
+// Checks the rules that span fields, on the event as it would be stored.
+async function checkEventAsWhole(event) {
+  if (event.kind === 'season' && event.placeId == null) {
+    throw new HttpError(400, 'A season belongs to a place: placeId is required');
+  }
+  if (event.endDate && event.endDate < event.startDate) {
+    throw new HttpError(400, 'The end date is before the start date');
+  }
+  if (event.placeId != null && !(await getPlaceById(event.placeId))) {
+    throw new HttpError(400, `There is no place with id ${event.placeId}`);
+  }
+}
+
+async function requireEvent(id) {
+  const event = await getEventById(id);
+  if (!event) throw new HttpError(404, 'Event not found');
+  return event;
+}
+
+// ?status=rejected lists removed events; ?placeId=N limits to one place.
+app.get('/api/events', route('load events', async (req, res) => {
+  const status = req.query.status === 'rejected' ? 'rejected' : 'active';
+  const placeId = req.query.placeId ? parseId(req.query.placeId) : null;
+  res.json(await listEvents({ status, placeId }));
 }));
 
-app.post('/api/activities/reanalyse', route('reanalyse', async (req, res) => {
-  noTimeout(req, res);
-  const existing = await requirePlaceByUrl(req.body?.url);
-  res.json({ success: true, activity: await reanalysePlace(existing) });
+app.post('/api/events', route('create event', async (req, res) => {
+  const body = req.body || {};
+  const fields = cleanEventFields(body);
+  if (!fields.title) throw new HttpError(400, 'Title is required');
+  if (!fields.startDate) throw new HttpError(400, 'A start date is required');
+  fields.kind ??= 'event';
+  fields.placeId ??= null;
+  // A one-day event ends the day it starts. An explicit null end date means
+  // "not announced", and a season's end is never assumed.
+  if (fields.kind === 'event' && !('endDate' in fields)) fields.endDate = fields.startDate;
+  await checkEventAsWhole(fields);
+
+  const duplicate = await findDuplicateEvent(fields);
+  if (duplicate) {
+    throw new HttpError(
+      409,
+      duplicate.status === 'rejected'
+        ? `This event was removed earlier (id ${duplicate.id}). Restore it instead of adding it again.`
+        : `This event is already saved (id ${duplicate.id}).`,
+    );
+  }
+  res.status(201).json({ success: true, event: await insertEvent(fields) });
 }));
 
-app.delete('/api/activities', route('remove activity', async (req, res) => {
-  const existing = await requirePlaceByUrl(req.body?.url);
-  await rejectPlace(existing.id);
-  res.json({ success: true, message: 'Activity removed successfully' });
+app.patch('/api/events/:id', route('update event', async (req, res) => {
+  const existing = await requireEvent(parseId(req.params.id));
+  const patch = cleanEventFields(req.body || {});
+  if (Object.keys(patch).length === 0) throw new HttpError(400, 'Nothing to update');
+  // Changing the range of an event that lists individual days would leave the
+  // two out of step, so the days have to be changed (or cleared) instead.
+  if (existing.dates && !('dates' in patch) && ('startDate' in patch || 'endDate' in patch)) {
+    throw new HttpError(400, 'This event lists individual days. Change `dates`, or set it to null first.');
+  }
+  await checkEventAsWhole({ ...existing, ...patch });
+  res.json({ success: true, event: await updateEvent(existing.id, patch) });
+}));
+
+// Removing rejects the event: hidden, but remembered so it isn't added again.
+app.delete('/api/events/:id', route('remove event', async (req, res) => {
+  const event = await setEventStatus(parseId(req.params.id), 'rejected');
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
+}));
+
+app.post('/api/events/:id/restore', route('restore event', async (req, res) => {
+  const event = await setEventStatus(parseId(req.params.id), 'active');
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
 }));
 
 // ---------------------------------------------------------------------------

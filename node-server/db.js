@@ -13,6 +13,12 @@ dotenv.config({ path: path.join(REPO_ROOT, '.env') });
 
 const { Pool } = pg;
 
+// Return DATE columns as plain 'YYYY-MM-DD' strings. The default parser builds
+// a JS Date at local midnight, which shifts by a day once serialised to JSON
+// in a time zone ahead of UTC. 1082 is DATE, 1182 is DATE[].
+pg.types.setTypeParser(1082, (value) => value);
+pg.types.setTypeParser(1182, (value) => (value.length <= 2 ? [] : value.slice(1, -1).split(',')));
+
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) {
   throw new Error(
@@ -281,6 +287,134 @@ export async function convertSourceToPlace(id) {
     await client.query('DELETE FROM sources WHERE "id" = $1', [id]);
     return rowToPlace(inserted.rows[0]);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Events: anything with a time frame. An event may belong to a place or stand
+// alone; a place's season is an event with kind = 'season'.
+// ---------------------------------------------------------------------------
+
+// Every column a caller may set, in the order used for inserts.
+export const EVENT_FIELDS = [
+  'placeId', 'kind', 'title', 'description', 'url', 'locationText', 'googleMapsLink',
+  'startDate', 'endDate', 'startPrecision', 'endPrecision', 'dates', 'timeNote',
+  'repeatsYearly', 'prepareFrom', 'prepareNote', 'ageMin', 'ageNote', 'price',
+  'bookingNote', 'sourceUrl', 'checkedAt', 'userRating', 'userComment',
+];
+
+function rowToEvent(row) {
+  if (!row || row.id == null) return null;
+  const event = {
+    id: row.id,
+    placeId: row.placeId ?? null,
+    kind: row.kind,
+    title: row.title,
+    startDate: row.startDate,
+    endDate: row.endDate ?? null,
+    startPrecision: row.startPrecision,
+    endPrecision: row.endPrecision,
+    repeatsYearly: row.repeatsYearly === true,
+    status: row.status,
+    createdAt: row.createdAt || '',
+    lastUpdated: row.lastUpdated || '',
+  };
+  for (const field of [
+    'description', 'url', 'locationText', 'googleMapsLink', 'timeNote', 'prepareFrom',
+    'prepareNote', 'ageNote', 'price', 'bookingNote', 'sourceUrl', 'checkedAt',
+    'userComment', 'rejectedAt', 'placeName',
+  ]) {
+    if (row[field]) event[field] = row[field];
+  }
+  for (const field of ['ageMin', 'userRating']) {
+    if (row[field] != null) event[field] = row[field];
+  }
+  if (row.dates && row.dates.length) event.dates = row.dates;
+  return event;
+}
+
+const EVENT_SELECT = `
+  SELECT e.*, p."shortName" AS "placeName"
+    FROM events e
+    LEFT JOIN ${TABLE} p ON p."id" = e."placeId"
+`;
+
+// Lists events by status. An active listing leaves out events whose place
+// was removed, so removing a place hides everything that happens there.
+export async function listEvents({ status = 'active', placeId = null } = {}) {
+  const conditions = ['e."status" = $1'];
+  const params = [status];
+  if (status === 'active') conditions.push(`(p."id" IS NULL OR p."status" = 'active')`);
+  if (placeId != null) {
+    params.push(placeId);
+    conditions.push(`e."placeId" = $${params.length}`);
+  }
+  const { rows } = await pool.query(
+    `${EVENT_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY e."startDate", e."id"`,
+    params,
+  );
+  return rows.map(rowToEvent).filter(Boolean);
+}
+
+export async function getEventById(id) {
+  const { rows } = await pool.query(`${EVENT_SELECT} WHERE e."id" = $1`, [id]);
+  return rows.length ? rowToEvent(rows[0]) : null;
+}
+
+// The same thing found twice: same title (ignoring case), same start date,
+// same place. Rejected events count, so a removed event isn't added again.
+export async function findDuplicateEvent({ title, startDate, placeId }) {
+  const { rows } = await pool.query(
+    `${EVENT_SELECT}
+      WHERE lower(e."title") = lower($1)
+        AND e."startDate" = $2
+        AND e."placeId" IS NOT DISTINCT FROM $3`,
+    [title, startDate, placeId ?? null],
+  );
+  return rows.length ? rowToEvent(rows[0]) : null;
+}
+
+export async function countEventsForPlace(placeId) {
+  const { rows } = await pool.query(
+    'SELECT count(*)::int AS n FROM events WHERE "placeId" = $1',
+    [placeId],
+  );
+  return rows[0].n;
+}
+
+export async function insertEvent(fields) {
+  const today = todayISO();
+  const columns = EVENT_FIELDS.filter((f) => f in fields);
+  const params = columns.map((f) => fields[f]);
+  params.push(today, today);
+  const quoted = [...columns, 'createdAt', 'lastUpdated'].map((c) => `"${c}"`).join(', ');
+  const placeholders = params.map((_, i) => `$${i + 1}`).join(', ');
+  const { rows } = await pool.query(
+    `INSERT INTO events (${quoted}) VALUES (${placeholders}) RETURNING "id"`,
+    params,
+  );
+  return getEventById(rows[0].id);
+}
+
+export async function updateEvent(id, patch) {
+  const columns = EVENT_FIELDS.filter((f) => f in patch);
+  const params = columns.map((f) => patch[f]);
+  const sets = columns.map((f, i) => `"${f}" = $${i + 1}`);
+  params.push(todayISO());
+  sets.push(`"lastUpdated" = $${params.length}`);
+  params.push(id);
+  const { rowCount } = await pool.query(
+    `UPDATE events SET ${sets.join(', ')} WHERE "id" = $${params.length}`,
+    params,
+  );
+  return rowCount ? getEventById(id) : null;
+}
+
+export async function setEventStatus(id, status) {
+  const { rowCount } = await pool.query(
+    'UPDATE events SET "status" = $1, "rejectedAt" = $2 WHERE "id" = $3',
+    [status, status === 'rejected' ? todayISO() : null, id],
+  );
+  return rowCount ? getEventById(id) : null;
 }
 
 export { pool };
