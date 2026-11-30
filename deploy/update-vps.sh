@@ -64,7 +64,7 @@ if [ "$MODE" = "restore" ]; then
     fail "The API is running. Stop the API and the bot first, then run this again."
   fi
   say "Restore $TARGET into $DB_LABEL"
-  info "The backup contains: $(pg_restore -l "$TARGET" | awk '$3 == "TABLE" && $4 == "DATA" {print $6}' | paste -sd ' ' -)"
+  info "The backup contains: $(pg_restore -l "$TARGET" | awk '$4 == "TABLE" && $5 == "DATA" {print $7}' | paste -sd ' ' -)"
   info "Everything changed in the app since that backup will be lost."
   read -r -p "   Type yes to continue: " answer
   [ "$answer" = "yes" ] || fail "Cancelled by you; nothing was changed."
