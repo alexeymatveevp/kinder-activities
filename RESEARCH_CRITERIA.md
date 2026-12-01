@@ -43,6 +43,7 @@ Test: "Does it end?" If yes, it is an event.
 These never become entries:
 
 - **Sources**: aggregators, articles, blogs, event calendars. They are read to find places and events, and kept in a separate source list if they are worth re-reading.
+- **Useful links** (added 2026-12-01): pages that are not bound to a particular place and are not an event, but are useful to open and keep bookmarked. Examples from the owner: Spielplatz München, Familienzentrum München. They are kept in their own list and are not read for findings.
 - **Regions and general ideas**: "Tegernsee", "Bavarian Forest", "go sledding".
 - **Accommodation**: hotels, holiday farms and flats, huts for overnight stays. Campsites are the exception and count as places (see section 7).
 - **Online-only offers**.

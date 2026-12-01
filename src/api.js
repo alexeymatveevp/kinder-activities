@@ -65,6 +65,36 @@ export const api = {
   restoreSource: async (id) =>
     (await request(`/sources/${id}/restore`, { method: 'POST', fallbackError: 'Failed to restore source' })).source,
 
+  // A place that is really a page worth bookmarking. Returns the new useful link.
+  convertPlaceToLink: async (id) =>
+    (await request(`/places/${id}/convert-to-link`, { method: 'POST', fallbackError: 'Failed to move to useful links.' })).link,
+
+  // A source that is only worth bookmarking. Returns the new useful link.
+  convertSourceToLink: async (id) =>
+    (await request(`/sources/${id}/convert-to-link`, { method: 'POST', fallbackError: 'Failed to move to useful links.' })).link,
+
+  // Useful links: pages worth keeping bookmarked.
+  listLinks: (status = 'active') =>
+    request(`/links?status=${status}`, { fallbackError: 'Failed to load useful links' }),
+
+  // body: { url, name? }. A link that was removed earlier is restored.
+  createLink: async (body) =>
+    (await request('/links', { method: 'POST', body, fallbackError: 'Failed to add the link.' })).link,
+
+  // patch: any of { userRating, userComment, name }.
+  updateLink: async (id, patch, fallbackError) =>
+    (await request(`/links/${id}`, { method: 'PATCH', body: patch, fallbackError })).link,
+
+  rejectLink: async (id) =>
+    (await request(`/links/${id}`, { method: 'DELETE', fallbackError: 'Failed to remove link' })).link,
+
+  restoreLink: async (id) =>
+    (await request(`/links/${id}/restore`, { method: 'POST', fallbackError: 'Failed to restore link' })).link,
+
+  // A link that should be read for places and events. Returns the new source.
+  convertLinkToSource: async (id) =>
+    (await request(`/links/${id}/convert-to-source`, { method: 'POST', fallbackError: 'Failed to move to sources.' })).source,
+
   // Events: one-time events and seasons, optionally linked to a place.
   listEvents: (status = 'active') =>
     request(`/events?status=${status}`, { fallbackError: 'Failed to load events' }),

@@ -97,7 +97,7 @@
   color: var(--accent-coral);
 }
 
-/* Sidebar: the three big type filters (Places, Events, Sources) */
+/* Sidebar: the four big type filters (Places, Events, Sources, Useful links) */
 .sidebar-types {
   display: flex;
   flex-direction: column;
@@ -812,7 +812,31 @@ a.event-calendar__popup-title:hover {
   text-decoration: underline;
 }
 
-/* Small label marking a removed row as a source. */
+/* Buttons above a list, such as "Add link" on the Useful links page. */
+.list-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+
+.list-actions__btn {
+  background: var(--accent-coral);
+  border: 1px solid var(--accent-coral);
+  border-radius: var(--border-radius-sm);
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: white;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.list-actions__btn:hover {
+  background: #e25a59;
+}
+
+/* Small label marking a removed row as a source, a link or an event. */
 .activity-list-item__tag {
   flex: 0 0 auto;
   padding: 0.1rem 0.5rem;

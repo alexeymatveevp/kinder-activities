@@ -20,6 +20,14 @@ import {
   setSourceStatus,
   convertPlaceToSource,
   convertSourceToPlace,
+  listLinks,
+  getLinkByUrl,
+  insertLink,
+  updateLink,
+  setLinkStatus,
+  convertSourceToLink,
+  convertLinkToSource,
+  convertPlaceToLink,
   listEvents,
   getEventById,
   findDuplicateEvent,
@@ -228,6 +236,9 @@ async function createPlace(body) {
   if (rawUrl && await getSourceByUrl(rawUrl)) {
     throw new HttpError(409, 'That URL is saved as a source. Open Sources to move it to places.');
   }
+  if (rawUrl && await getLinkByUrl(rawUrl)) {
+    throw new HttpError(409, 'That URL is saved as a useful link. Remove it there first if it is really a place.');
+  }
 
   // A place with a website is identified by that URL; a map-only place by
   // its Google Maps link.
@@ -388,6 +399,118 @@ app.post('/api/sources/:id/convert-to-place', route('move source to places', asy
   const place = await convertSourceToPlace(parseId(req.params.id));
   if (!place) throw new HttpError(404, 'Source not found');
   res.json({ success: true, place });
+}));
+
+// Moving a row fails on the unique URL index when the other list already has
+// that URL (possibly among its removed rows).
+async function moveOrConflict(move, message) {
+  try {
+    return await move();
+  } catch (error) {
+    if (error.code === '23505') throw new HttpError(409, message);
+    throw error;
+  }
+}
+
+// It turned out to be a page worth bookmarking, not somewhere to go.
+app.post('/api/places/:id/convert-to-link', route('move place to useful links', async (req, res) => {
+  const place = await requirePlace(parseId(req.params.id));
+  if (!place.url) throw new HttpError(400, 'A place without a website cannot be a useful link.');
+  if (await countEventsForPlace(place.id)) {
+    throw new HttpError(409, 'This place has events. Remove or move them before turning it into a useful link.');
+  }
+  const link = await moveOrConflict(
+    () => convertPlaceToLink(place.id),
+    'That URL is already saved as a useful link. Look in Useful links and in Removed.',
+  );
+  if (!link) throw new HttpError(404, 'Place not found');
+  res.json({ success: true, link });
+}));
+
+app.post('/api/sources/:id/convert-to-link', route('move source to useful links', async (req, res) => {
+  const link = await moveOrConflict(
+    () => convertSourceToLink(parseId(req.params.id)),
+    'That URL is already saved as a useful link. Look in Useful links and in Removed.',
+  );
+  if (!link) throw new HttpError(404, 'Source not found');
+  res.json({ success: true, link });
+}));
+
+// ---------------------------------------------------------------------------
+// Useful links
+// ---------------------------------------------------------------------------
+
+// Creates a link from { url, name? }. A link that was removed earlier is
+// restored. A URL that is already a place or a source is refused, so one page
+// never sits in two lists. Returns { status, link, restored }.
+async function createLink(body) {
+  const rawUrl = typeof body?.url === 'string' ? body.url.trim() : '';
+  const rawName = typeof body?.name === 'string' ? body.name.trim() : '';
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+    if (!/^https?:$/.test(parsed.protocol)) throw new Error('not http(s)');
+  } catch {
+    throw new HttpError(400, 'The link must be a valid http(s) URL.');
+  }
+
+  const existing = await getLinkByUrl(rawUrl);
+  if (existing) {
+    if (existing.status === 'rejected') {
+      return { status: 200, link: await setLinkStatus(existing.id, 'active'), restored: true };
+    }
+    throw new HttpError(409, 'That URL is already in your useful links.');
+  }
+  if (await getPlaceByUrl(rawUrl)) {
+    throw new HttpError(409, 'That URL is saved as a place.');
+  }
+  if (await getSourceByUrl(rawUrl)) {
+    throw new HttpError(409, 'That URL is saved as a source. Open Sources to move it to useful links.');
+  }
+
+  const link = await insertLink({
+    url: rawUrl,
+    name: rawName || parsed.hostname.replace(/^www\./, ''),
+  });
+  return { status: 201, link, restored: false };
+}
+
+app.get('/api/links', route('load useful links', async (req, res) => {
+  const status = req.query.status === 'rejected' ? 'rejected' : 'active';
+  res.json(await listLinks({ status }));
+}));
+
+app.post('/api/links', route('create useful link', async (req, res) => {
+  const { status, link, restored } = await createLink(req.body);
+  res.status(status).json({ success: true, link, restored });
+}));
+
+app.patch('/api/links/:id', route('update useful link', async (req, res) => {
+  const link = await updateLink(parseId(req.params.id), cleanSourcePatch(req.body || {}));
+  if (!link) throw new HttpError(404, 'Link not found');
+  res.json({ success: true, link });
+}));
+
+app.delete('/api/links/:id', route('remove useful link', async (req, res) => {
+  const link = await setLinkStatus(parseId(req.params.id), 'rejected');
+  if (!link) throw new HttpError(404, 'Link not found');
+  res.json({ success: true, link });
+}));
+
+app.post('/api/links/:id/restore', route('restore useful link', async (req, res) => {
+  const link = await setLinkStatus(parseId(req.params.id), 'active');
+  if (!link) throw new HttpError(404, 'Link not found');
+  res.json({ success: true, link });
+}));
+
+app.post('/api/links/:id/convert-to-source', route('move useful link to sources', async (req, res) => {
+  const source = await moveOrConflict(
+    () => convertLinkToSource(parseId(req.params.id)),
+    'That URL is already saved as a source. Look in Sources and in Removed.',
+  );
+  if (!source) throw new HttpError(404, 'Link not found');
+  res.json({ success: true, source });
 }));
 
 // ---------------------------------------------------------------------------

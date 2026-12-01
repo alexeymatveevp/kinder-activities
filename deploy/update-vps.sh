@@ -70,13 +70,13 @@ if [ "$MODE" = "restore" ]; then
   [ "$answer" = "yes" ] || fail "Cancelled by you; nothing was changed."
   # Remove this app's tables in whatever shape they are now, then load the
   # backup. url_key() is kept only if the backup's tables use it.
-  sql 'DROP TABLE IF EXISTS events, sources, places, activities, schema_migrations CASCADE' >/dev/null
+  sql 'DROP TABLE IF EXISTS events, sources, links, places, activities, schema_migrations CASCADE' >/dev/null
   if ! pg_restore -l "$TARGET" | grep -q "url_key"; then
     sql 'DROP FUNCTION IF EXISTS url_key(TEXT)' >/dev/null
   fi
   pg_restore --no-owner --exit-on-error -d "$DATABASE_URL" "$TARGET"
   say "Restored"
-  for table in activities places sources events; do
+  for table in activities places sources links events; do
     if [ "$(sql "select to_regclass('public.$table') is not null")" = "t" ]; then
       info "$table: $(sql "select count(*) from $table") rows"
     fi
@@ -110,9 +110,15 @@ fi
 HAS_ACTIVITIES="$(sql "select to_regclass('public.activities') is not null")"
 HAS_PLACES="$(sql "select to_regclass('public.places') is not null")"
 HAS_MIGRATIONS="$(sql "select to_regclass('public.schema_migrations') is not null")"
+HAS_LINKS="$(sql "select to_regclass('public.links') is not null")"
+# Rows only ever move between places, sources and links, so their sum must
+# be the same before and after an update.
 if [ "$HAS_PLACES" = "t" ]; then
   BEFORE_TOTAL="$(sql 'select (select count(*) from places) + (select count(*) from sources)')"
-  info "schema    : already migrated (places + sources = $BEFORE_TOTAL rows)"
+  if [ "$HAS_LINKS" = "t" ]; then
+    BEFORE_TOTAL="$((BEFORE_TOTAL + $(sql 'select count(*) from links')))"
+  fi
+  info "schema    : already migrated (places + sources + links = $BEFORE_TOTAL rows)"
 elif [ "$HAS_ACTIVITIES" = "t" ]; then
   BEFORE_TOTAL="$(sql 'select count(*) from activities')"
   info "schema    : original, activities has $BEFORE_TOTAL rows"
@@ -190,6 +196,12 @@ if [ "$HAS_ACTIVITIES" = "t" ] && [ "$HAS_PLACES" != "t" ]; then
   say "Rows that are map-only places (their Google Maps link is used as the url today)"
   sql "select '   - ' || \"shortName\" from activities where \"url\" ~* '^https?://(maps\\.app\\.goo\\.gl/|goo\\.gl/maps|maps\\.google\\.[a-z.]{2,6}(/|\$)|([a-z0-9-]+\\.)*google\\.[a-z.]{2,6}/maps)' order by 1"
 fi
+if [ "$HAS_PLACES" = "t" ] && [ "$HAS_LINKS" != "t" ]; then
+  say "Rows that will move to the new 'links' list (see db/migrations/004_links.sql)"
+  NAMED_LINKS="url_key('https://www.spielplatz-muenchen.de/'), url_key('https://www.familienzentrum-muenchen.de/')"
+  sql "select '   - source: ' || \"name\" || '  <' || left(\"url\", 60) || '>' from sources where url_key(\"url\") in ($NAMED_LINKS) order by 1"
+  sql "select '   - place:  ' || \"shortName\" || '  <' || left(\"url\", 60) || '>' from places where url_key(\"url\") in ($NAMED_LINKS) order by 1"
+fi
 
 if [ "$MODE" = "check" ]; then
   say "Check finished. Nothing was changed."
@@ -204,7 +216,7 @@ BACKUP="backups/kinder-$(date +%Y%m%d-%H%M%S).dump"
 # Only this app's tables, so a restore can never touch anything else that
 # might live in the same database.
 BACKUP_TABLES=()
-for table in activities places sources events schema_migrations; do
+for table in activities places sources links events schema_migrations; do
   if [ "$(sql "select to_regclass('public.$table') is not null")" = "t" ]; then
     BACKUP_TABLES+=(-t "public.$table")
   fi
@@ -309,11 +321,12 @@ say "9. Verify"
 # ---------------------------------------------------------------------------
 PLACES="$(sql 'select count(*) from places')"
 SOURCES="$(sql 'select count(*) from sources')"
+LINKS="$(sql 'select count(*) from links')"
 EVENTS="$(sql 'select count(*) from events')"
 MAP_ONLY="$(sql 'select count(*) from places where "url" is null')"
-info "before: $BEFORE_TOTAL rows   after: $PLACES places + $SOURCES sources = $((PLACES + SOURCES))   ($MAP_ONLY map-only places, $EVENTS events)"
+info "before: $BEFORE_TOTAL rows   after: $PLACES places + $SOURCES sources + $LINKS links = $((PLACES + SOURCES + LINKS))   ($MAP_ONLY map-only places, $EVENTS events)"
 info "migrations applied: $(sql "$APPLIED_SQL")"
-[ "$((PLACES + SOURCES))" -eq "$BEFORE_TOTAL" ] || fail "Row counts differ. The backup is in $BACKUP; see the rollback notes in deploy/README.md."
+[ "$((PLACES + SOURCES + LINKS))" -eq "$BEFORE_TOTAL" ] || fail "Row counts differ. The backup is in $BACKUP; see the rollback notes in deploy/README.md."
 API_PLACES="$(curl -fsS --max-time 10 "http://localhost:$API_PORT/api/places" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')"
 info "API answers with $API_PLACES active places."
 

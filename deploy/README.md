@@ -101,7 +101,7 @@ Then start the services again.
 
 - The restore removes this app's tables in whatever state they are and loads them from the backup. Nothing else in the database is touched. Everything changed in the app since the backup is lost.
 - **`main` on GitHub has to go back too** (revert the commits and push), or the 06:00 job will bring the new code back onto the restored database.
-- To undo only the split into `places` and `sources` while keeping later edits, there is `db/migrations/002_places_and_sources_down.sql`; read its header first.
+- To undo only the split into `places` and `sources` while keeping later edits, there is `db/migrations/002_places_and_sources_down.sql`; read its header first. `004_links_down.sql` does the same for useful links.
 
 ## Looking at the running system
 

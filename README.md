@@ -98,7 +98,7 @@ All enrichment scripts write directly to Postgres via `server/db_service.py`.
 
 | Path | Purpose |
 |------|---------|
-| Postgres `places`, `events`, `sources` | Source of truth — see [DATA_FLOW.md](DATA_FLOW.md) for the schema and [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md) for what belongs in it |
+| Postgres `places`, `events`, `sources`, `links` | Source of truth — see [DATA_FLOW.md](DATA_FLOW.md) for the schema and [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md) for what belongs in it |
 
 ## Architecture
 

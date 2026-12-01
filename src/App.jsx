@@ -16,13 +16,17 @@ const CATEGORY_LABELS = {
   other: '✨ Other'
 }
 
-// The three kinds of thing the app stores. They are the main filter in the
+// The four kinds of thing the app stores. They are the main filter in the
 // sidebar; "rejected" is the list of what the user removed.
 const TYPE_VIEWS = [
   { id: 'places', icon: '📍', label: 'Places', hint: 'Fixed locations you can visit on an ordinary day' },
   { id: 'events', icon: '📅', label: 'Events', hint: 'Things with a time frame: one-day events, markets, seasons' },
   { id: 'sources', icon: '📑', label: 'Sources', hint: 'Calendars, blogs and aggregators that are read to find places and events' },
+  { id: 'links', icon: '🔗', label: 'Useful links', hint: 'Pages worth keeping bookmarked that are not a place or an event' },
 ]
+
+// The label on a removed row that is not a place.
+const REMOVED_TAGS = { source: 'Source', link: 'Link', event: 'Event' }
 
 // Filters on the Events page by where an event stands in time. `test` gets
 // the status from timeStatus() and the event.
@@ -176,7 +180,7 @@ function CategorySelect({ category, allCategories, onChange }) {
   )
 }
 
-function ActivityMenu({ activity, onDelete, onMoveToSources, onOpenNote, onOpenName, onOpenDetails }) {
+function ActivityMenu({ activity, onDelete, onMoveToSources, onMoveToLinks, onOpenNote, onOpenName, onOpenDetails }) {
   const [isOpen, setIsOpen] = useState(false)
   const menuRef = useRef(null)
   const hasNote = !!(activity.userComment && activity.userComment.trim())
@@ -241,6 +245,17 @@ function ActivityMenu({ activity, onDelete, onMoveToSources, onOpenNote, onOpenN
               onClick={() => { close(); onMoveToSources() }}
             >
               📑 Move to sources
+            </button>
+          )}
+          {activity.url && (
+            <button
+              type="button"
+              className="activity-menu__item"
+              role="menuitem"
+              title="This is a page worth bookmarking, not somewhere to go"
+              onClick={() => { close(); onMoveToLinks() }}
+            >
+              🔗 Move to useful links
             </button>
           )}
           <div className="activity-menu__sep" />
@@ -429,6 +444,115 @@ function AddActivityModal({ onSave, onClose }) {
               disabled={!canSubmit}
             >
               {submitting ? '⏳ Adding…' : 'Add activity'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+// Adds a useful link: a URL and, optionally, the name to show for it.
+function AddLinkModal({ onSave, onClose }) {
+  const [url, setUrl] = useState('')
+  const [name, setName] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState(null)
+
+  const trimmedUrl = url.trim()
+  let urlMessage = null
+  if (trimmedUrl) {
+    try {
+      if (!/^https?:$/.test(new URL(trimmedUrl).protocol)) {
+        urlMessage = 'URL must start with http:// or https://'
+      }
+    } catch {
+      urlMessage = 'Not a valid URL'
+    }
+  }
+  const canSubmit = !!trimmedUrl && !urlMessage && !submitting
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (!canSubmit) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      await onSave({ url: trimmedUrl, name: name.trim() || undefined })
+      onClose()
+    } catch (err) {
+      setError(err?.message || 'Failed to add the link.')
+      setSubmitting(false)
+    }
+  }
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      if (!submitting) onClose()
+    }
+  }
+
+  return (
+    <div className="note-modal__overlay" onClick={submitting ? undefined : onClose}>
+      <div
+        className="note-modal__dialog add-modal__dialog"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
+      >
+        <h3 className="note-modal__title">Add useful link</h3>
+        <p className="add-modal__hint">
+          A page to keep bookmarked. It is saved as it is; nothing is analysed.
+        </p>
+
+        <form onSubmit={handleSubmit} className="add-modal__form">
+          <label className="add-modal__field">
+            <span className="add-modal__label">URL</span>
+            <input
+              type="url"
+              inputMode="url"
+              className="add-modal__input"
+              placeholder="https://www.example.de"
+              value={url}
+              onChange={(e) => { setUrl(e.target.value); setError(null) }}
+              disabled={submitting}
+              autoFocus
+            />
+            {urlMessage && (
+              <span className="add-modal__error">{urlMessage}</span>
+            )}
+          </label>
+
+          <label className="add-modal__field">
+            <span className="add-modal__label">Name (optional)</span>
+            <input
+              type="text"
+              className="add-modal__input"
+              placeholder="Shown instead of the address"
+              value={name}
+              onChange={(e) => { setName(e.target.value); setError(null) }}
+              disabled={submitting}
+            />
+          </label>
+
+          {error && <div className="add-modal__server-error">⚠️ {error}</div>}
+
+          <div className="note-modal__actions">
+            <span className="note-modal__hint">Esc to cancel</span>
+            <button
+              type="button"
+              className="note-modal__cancel"
+              onClick={onClose}
+              disabled={submitting}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="note-modal__save"
+              disabled={!canSubmit}
+            >
+              {submitting ? '⏳ Adding…' : 'Add link'}
             </button>
           </div>
         </form>
@@ -798,7 +922,7 @@ function DetailsModal({ activity, onClose, onSaveMapsLink, onReanalyse }) {
   )
 }
 
-function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, onMoveToSources, onOpenNote, onOpenName, onOpenDetails, allCategories }) {
+function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, onMoveToSources, onMoveToLinks, onOpenNote, onOpenName, onOpenDetails, allCategories }) {
   const handleRemove = () => {
     onRemove(activity.id)
   }
@@ -890,6 +1014,7 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
         activity={activity}
         onDelete={handleRemove}
         onMoveToSources={() => onMoveToSources(activity.id)}
+        onMoveToLinks={() => onMoveToLinks(activity.id)}
         onOpenNote={() => onOpenNote(activity)}
         onOpenName={() => onOpenName(activity)}
         onOpenDetails={() => onOpenDetails(activity)}
@@ -898,9 +1023,9 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
   )
 }
 
-// A removed place or source: read-only, with a way back.
+// A removed place, event, source or link: read-only, with a way back.
 function RejectedCard({ item, kind, onRestore }) {
-  const name = (kind === 'source' ? item.name : kind === 'event' ? item.title : item.shortName) || 'Unnamed'
+  const name = (kind === 'place' ? item.shortName : kind === 'event' ? item.title : item.name) || 'Unnamed'
   const link = item.url || item.googleMapsLink
   return (
     <article className="activity-list-item activity-list-item--rejected">
@@ -908,7 +1033,7 @@ function RejectedCard({ item, kind, onRestore }) {
         <span className="activity-list-item__name-text">{name}</span>
       </div>
       {kind !== 'place' && (
-        <span className="activity-list-item__tag">{kind === 'source' ? 'Source' : 'Event'}</span>
+        <span className="activity-list-item__tag">{REMOVED_TAGS[kind]}</span>
       )}
       {link && (
         <a
@@ -936,9 +1061,11 @@ function RejectedCard({ item, kind, onRestore }) {
   )
 }
 
-// A source: a calendar, blog or aggregator that is read to find places and
-// events. It can be rated, annotated, moved to places or removed.
-function SourceCard({ source, onRatingChange, onOpenNote, onMoveToPlaces, onRemove }) {
+// A source (a calendar, blog or aggregator that is read to find places and
+// events) or a useful link (a page worth keeping bookmarked). Both are a name
+// and a URL that can be rated, annotated, moved to another list or removed.
+// `moves` lists the other lists it can go to: [{ label, title, onMove }].
+function SourceCard({ source, onRatingChange, onOpenNote, moves, onRemove }) {
   const hasNote = !!(source.userComment && source.userComment.trim())
   return (
     <article className="activity-list-item activity-list-item--source">
@@ -966,19 +1093,22 @@ function SourceCard({ source, onRatingChange, onOpenNote, onMoveToPlaces, onRemo
         <span className="activity-list-item__note-text">{hasNote ? source.userComment : 'Add note'}</span>
       </button>
 
-      <button
-        type="button"
-        className="activity-list-item__restore"
-        onClick={() => onMoveToPlaces(source.id)}
-        title="This is a real place, not a source"
-      >
-        📍 Move to places
-      </button>
+      {moves.map(({ label, title, onMove }) => (
+        <button
+          key={label}
+          type="button"
+          className="activity-list-item__restore"
+          onClick={() => onMove(source.id)}
+          title={title}
+        >
+          {label}
+        </button>
+      ))}
       <button
         type="button"
         className="activity-list-item__restore"
         onClick={() => onRemove(source.id)}
-        title="Remove this source"
+        title="Remove from this list"
       >
         🗑️ Remove
       </button>
@@ -1131,13 +1261,18 @@ function App() {
   const [sources, setSources] = useState([])
   const [rejectedSources, setRejectedSources] = useState([])
   const [sourceNoteId, setSourceNoteId] = useState(null)
+  // Useful links (pages worth keeping bookmarked) and the removed ones.
+  const [links, setLinks] = useState([])
+  const [rejectedLinks, setRejectedLinks] = useState([])
+  const [linkNoteId, setLinkNoteId] = useState(null)
+  const [addLinkOpen, setAddLinkOpen] = useState(false)
   // Events (one-time events and seasons) and the removed ones.
   const [events, setEvents] = useState([])
   const [rejectedEvents, setRejectedEvents] = useState([])
   const [eventNoteId, setEventNoteId] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
-  // Which list is shown: 'places' | 'events' | 'sources' | 'rejected'.
+  // Which list is shown: 'places' | 'events' | 'sources' | 'links' | 'rejected'.
   const [view, setView] = useState('places')
   // 'all' | 'starred' | 'unrated', applied to whichever list is shown.
   const [starFilter, setStarFilter] = useState('all')
@@ -1286,13 +1421,18 @@ function App() {
     setError(null)
 
     try {
-      const [active, removed, activeSources, removedSources, activeEvents, removedEvents] = await Promise.all([
+      const [
+        active, removed, activeSources, removedSources, activeEvents, removedEvents,
+        activeLinks, removedLinks,
+      ] = await Promise.all([
         api.listPlaces('active'),
         api.listPlaces('rejected'),
         api.listSources('active'),
         api.listSources('rejected'),
         api.listEvents('active'),
         api.listEvents('rejected'),
+        api.listLinks('active'),
+        api.listLinks('rejected'),
       ])
       setActivities(active)
       setRejected(removed)
@@ -1300,6 +1440,8 @@ function App() {
       setRejectedSources(removedSources)
       setEvents(activeEvents)
       setRejectedEvents(removedEvents)
+      setLinks(activeLinks)
+      setRejectedLinks(removedLinks)
     } catch (err) {
       console.error('Error fetching activities:', err)
       setError('Failed to load activities. Please check your connection.')
@@ -1319,7 +1461,7 @@ function App() {
   }, [activities])
   
   const query = searchQuery.trim().toLowerCase()
-  // With a search term, results from all three types are shown together.
+  // With a search term, results from all four types are shown together.
   const searching = query !== ''
 
   const passesStar = useCallback((item) => {
@@ -1383,27 +1525,40 @@ function App() {
     )
   }, [sources, passesStar, query])
 
-  // The "Removed" view: rejected places, events and sources, newest first.
+  // Useful links, in the same order as sources. They share the search fields.
+  const filteredLinks = useMemo(() => {
+    const result = links.filter(l => passesStar(l) && (!query || matchesSourceSearch(l, query)))
+    return result.sort((a, b) =>
+      (b.userRating || 0) - (a.userRating || 0) || (a.name || '').localeCompare(b.name || '')
+    )
+  }, [links, passesStar, query])
+
+  // The "Removed" view: rejected places, events, sources and links, newest first.
   const showingRejected = view === 'rejected'
   const filteredRejected = useMemo(() => {
     const all = [
       ...rejected.map(item => ({ kind: 'place', item })),
       ...rejectedEvents.map(item => ({ kind: 'event', item })),
       ...rejectedSources.map(item => ({ kind: 'source', item })),
+      ...rejectedLinks.map(item => ({ kind: 'link', item })),
     ]
-    const matches = { place: matchesSearch, event: matchesEventSearch, source: matchesSourceSearch }
+    const matches = {
+      place: matchesSearch, event: matchesEventSearch, source: matchesSourceSearch, link: matchesSourceSearch,
+    }
     const result = query ? all.filter(({ kind, item }) => matches[kind](item, query)) : all
     return result.sort((a, b) =>
       (b.item.rejectedAt || '').localeCompare(a.item.rejectedAt || '')
     )
-  }, [rejected, rejectedEvents, rejectedSources, query])
-  const removedCount = rejected.length + rejectedEvents.length + rejectedSources.length
+  }, [rejected, rejectedEvents, rejectedSources, rejectedLinks, query])
+  const removedCount = rejected.length + rejectedEvents.length + rejectedSources.length + rejectedLinks.length
 
   const typeCounts = {
     places: filteredActivities.length,
     events: filteredEvents.length,
     sources: filteredSources.length,
+    links: filteredLinks.length,
   }
+  const foundCount = typeCounts.places + typeCounts.events + typeCounts.sources + typeCounts.links
 
   // What the map shows: places and events that have a Google Maps link. It
   // follows the type filter (Places or Events); with a search, or on a view
@@ -1551,6 +1706,96 @@ function App() {
     }
   }, [])
 
+  // ---- Useful links ----
+
+  const replaceLink = useCallback((link) => {
+    setLinks(prev => prev.map(l => (l.id === link.id ? link : l)))
+  }, [])
+
+  const handleLinkRatingChange = useCallback(async (id, rating) => {
+    try {
+      replaceLink(await api.updateLink(id, { userRating: rating }, 'Failed to update rating'))
+    } catch (error) {
+      console.error('Error updating link rating:', error)
+      alert('Failed to update rating. Please try again.')
+    }
+  }, [replaceLink])
+
+  const handleLinkCommentChange = useCallback(async (id, comment) => {
+    try {
+      replaceLink(await api.updateLink(id, { userComment: comment }, 'Failed to update note'))
+    } catch (error) {
+      console.error('Error updating link note:', error)
+      alert('Failed to update note. Please try again.')
+    }
+  }, [replaceLink])
+
+  const handleRemoveLink = useCallback(async (id) => {
+    try {
+      const link = await api.rejectLink(id)
+      setLinks(prev => prev.filter(l => l.id !== id))
+      setRejectedLinks(prev => [link, ...prev.filter(l => l.id !== id)])
+    } catch (error) {
+      console.error('Error removing link:', error)
+      alert('Failed to remove link. Please try again.')
+    }
+  }, [])
+
+  const handleRestoreLink = useCallback(async (id) => {
+    try {
+      const link = await api.restoreLink(id)
+      setRejectedLinks(prev => prev.filter(l => l.id !== id))
+      setLinks(prev => [link, ...prev.filter(l => l.id !== id)])
+    } catch (error) {
+      console.error('Error restoring link:', error)
+      alert('Failed to restore link. Please try again.')
+    }
+  }, [])
+
+  // Throws on failure so the form that called it can show the server's message.
+  const handleAddLink = useCallback(async (body) => {
+    const link = await api.createLink(body)
+    // Adding a URL that was removed earlier restores it.
+    setRejectedLinks(prev => prev.filter(l => l.id !== link.id))
+    setLinks(prev => [link, ...prev.filter(l => l.id !== link.id)])
+  }, [])
+
+  // A place that is really a page worth bookmarking leaves the places list.
+  const handleMovePlaceToLinks = useCallback(async (placeId) => {
+    try {
+      const link = await api.convertPlaceToLink(placeId)
+      setActivities(prev => prev.filter(a => a.id !== placeId))
+      setLinks(prev => [link, ...prev])
+    } catch (error) {
+      console.error('Error moving place to useful links:', error)
+      alert(error.message || 'Failed to move to useful links.')
+    }
+  }, [])
+
+  // A source that is only worth bookmarking, not reading for findings.
+  const handleMoveSourceToLinks = useCallback(async (sourceId) => {
+    try {
+      const link = await api.convertSourceToLink(sourceId)
+      setSources(prev => prev.filter(s => s.id !== sourceId))
+      setLinks(prev => [link, ...prev])
+    } catch (error) {
+      console.error('Error moving source to useful links:', error)
+      alert(error.message || 'Failed to move to useful links.')
+    }
+  }, [])
+
+  // The reverse: a link that should be read for places and events.
+  const handleMoveLinkToSources = useCallback(async (linkId) => {
+    try {
+      const source = await api.convertLinkToSource(linkId)
+      setLinks(prev => prev.filter(l => l.id !== linkId))
+      setSources(prev => [source, ...prev])
+    } catch (error) {
+      console.error('Error moving useful link to sources:', error)
+      alert(error.message || 'Failed to move to sources.')
+    }
+  }, [])
+
   // ---- Events ----
 
   const replaceEvent = useCallback((event) => {
@@ -1607,6 +1852,11 @@ function App() {
     const source = sourceNoteId != null ? sources.find(s => s.id === sourceNoteId) : null
     return source ? { shortName: source.name, url: source.url, userComment: source.userComment } : null
   }, [sourceNoteId, sources])
+
+  const linkNoteTarget = useMemo(() => {
+    const link = linkNoteId != null ? links.find(l => l.id === linkNoteId) : null
+    return link ? { shortName: link.name, url: link.url, userComment: link.userComment } : null
+  }, [linkNoteId, links])
 
   const noteModalActivity = useMemo(
     () => (noteModalId != null ? activities.find(a => a.id === noteModalId) : null) || null,
@@ -1688,8 +1938,8 @@ function App() {
           return
         }
         
-        // Reset filters and focus search. The Places / Events / Sources
-        // choice stays as it is.
+        // Reset filters and focus search. The Places / Events / Sources /
+        // Useful links choice stays as it is.
         setStarFilter('all')
         setWhenFilter('all')
         setSearchQuery('')
@@ -1733,7 +1983,9 @@ function App() {
     )
   }
 
-  const restoreHandlers = { place: handleRestore, event: handleRestoreEvent, source: handleRestoreSource }
+  const restoreHandlers = {
+    place: handleRestore, event: handleRestoreEvent, source: handleRestoreSource, link: handleRestoreLink,
+  }
 
   const placesList = (
     <div className="activities-list">
@@ -1745,6 +1997,7 @@ function App() {
           onRemove={handleRemove}
           onCategoryChange={handleCategoryChange}
           onMoveToSources={handleMoveToSources}
+          onMoveToLinks={handleMovePlaceToLinks}
           onOpenNote={handleOpenNote}
           onOpenName={handleOpenName}
           onOpenDetails={handleOpenDetails}
@@ -1780,8 +2033,28 @@ function App() {
           source={source}
           onRatingChange={handleSourceRatingChange}
           onOpenNote={(src) => setSourceNoteId(src.id)}
-          onMoveToPlaces={handleMoveToPlaces}
+          moves={[
+            { label: '📍 Move to places', title: 'This is a real place, not a source', onMove: handleMoveToPlaces },
+            { label: '🔗 Move to useful links', title: 'Worth bookmarking, but not read for places and events', onMove: handleMoveSourceToLinks },
+          ]}
           onRemove={handleRemoveSource}
+        />
+      ))}
+    </div>
+  )
+
+  const linksList = (
+    <div className="activities-list">
+      {filteredLinks.map((link) => (
+        <SourceCard
+          key={link.id}
+          source={link}
+          onRatingChange={handleLinkRatingChange}
+          onOpenNote={(l) => setLinkNoteId(l.id)}
+          moves={[
+            { label: '📑 Move to sources', title: 'This page should be read for places and events', onMove: handleMoveLinkToSources },
+          ]}
+          onRemove={handleRemoveLink}
         />
       ))}
     </div>
@@ -1862,9 +2135,9 @@ function App() {
               className={`sidebar-type-btn ${view === id && !searching ? 'active' : ''}`}
               onClick={() => {
                 setView(id)
-                // Places and Events also filter the map; sources have no
-                // location, so they are always shown as a list.
-                if (id === 'sources') setCurrentScreen('list')
+                // Places and Events also filter the map; sources and links
+                // have no location, so they are always shown as a list.
+                if (id === 'sources' || id === 'links') setCurrentScreen('list')
                 setIsMobileMenuOpen(false)
               }}
               title={hint}
@@ -1935,11 +2208,15 @@ function App() {
                 <div className="stat-number">{sources.length}</div>
                 <div className="stat-label">Sources</div>
               </div>
+              <div className="stat-item">
+                <div className="stat-number">{links.length}</div>
+                <div className="stat-label">Useful links</div>
+              </div>
             </div>
 
             {searching ? (
-              // A search looks through all three types at once.
-              typeCounts.places + typeCounts.events + typeCounts.sources > 0 ? (
+              // A search looks through all four types at once.
+              foundCount > 0 ? (
                 <>
                   {typeCounts.places > 0 && (
                     <section>
@@ -1959,11 +2236,17 @@ function App() {
                       {sourcesList}
                     </section>
                   )}
+                  {typeCounts.links > 0 && (
+                    <section>
+                      <h2 className="list-section-title">🔗 Useful links ({typeCounts.links})</h2>
+                      {linksList}
+                    </section>
+                  )}
                 </>
               ) : (
                 <div className="empty-state">
                   <div className="icon">🔍</div>
-                  <p>Nothing found in places, events or sources</p>
+                  <p>Nothing found in places, events, sources or useful links</p>
                   <p>Try a different search term</p>
                 </div>
               )
@@ -2017,6 +2300,20 @@ function App() {
                   <p>{sources.length > 0 ? 'No sources match this filter' : 'No sources yet'}</p>
                 </div>
               )
+            ) : view === 'links' ? (
+              <>
+                <div className="list-actions">
+                  <button type="button" className="list-actions__btn" onClick={() => setAddLinkOpen(true)}>
+                    ➕ Add link
+                  </button>
+                </div>
+                {typeCounts.links > 0 ? linksList : (
+                  <div className="empty-state">
+                    <div className="icon">🔗</div>
+                    <p>{links.length > 0 ? 'No links match this filter' : 'No useful links yet'}</p>
+                  </div>
+                )}
+              </>
             ) : typeCounts.places > 0 ? placesList : (
               <div className="empty-state">
                 <div className="icon">📍</div>
@@ -2045,6 +2342,15 @@ function App() {
           if (sourceNoteId != null) handleSourceCommentChange(sourceNoteId, text)
         }}
         onClose={() => setSourceNoteId(null)}
+      />
+
+      <NoteModal
+        key={linkNoteId != null ? `link-note:${linkNoteId}` : 'link-note:closed'}
+        activity={linkNoteTarget}
+        onSave={(text) => {
+          if (linkNoteId != null) handleLinkCommentChange(linkNoteId, text)
+        }}
+        onClose={() => setLinkNoteId(null)}
       />
 
       <NoteModal
@@ -2079,6 +2385,13 @@ function App() {
         <AddActivityModal
           onSave={handleAddActivity}
           onClose={() => setAddModalOpen(false)}
+        />
+      )}
+
+      {addLinkOpen && (
+        <AddLinkModal
+          onSave={handleAddLink}
+          onClose={() => setAddLinkOpen(false)}
         />
       )}
     </div>

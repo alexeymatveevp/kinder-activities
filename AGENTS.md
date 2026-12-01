@@ -1,6 +1,6 @@
 # Kinder Activities: guide for agents
 
-A personal app that collects things to do with small children around Munich: **places** to visit, **events** with a date, and the **sources** they are found in. One owner, one server. React frontend, a small Express API, PostgreSQL, and Python scripts that crawl and analyse websites.
+A personal app that collects things to do with small children around Munich: **places** to visit, **events** with a date, the **sources** they are found in, and **useful links** worth keeping bookmarked. One owner, one server. React frontend, a small Express API, PostgreSQL, and Python scripts that crawl and analyse websites.
 
 Read this file first. It says where everything is written down and which rules are easy to break.
 
@@ -8,7 +8,7 @@ Read this file first. It says where everything is written down and which rules a
 
 | If you need to know | Read |
 |---|---|
-| What belongs in the app: what counts as a place, an event or a source, the area, the owner's taste, what to record | [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md) |
+| What belongs in the app: what counts as a place, an event, a source or a useful link, the area, the owner's taste, what to record | [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md) |
 | Tables and columns, API routes, migrations, the crawl and analyse pipeline, the Telegram bot | [DATA_FLOW.md](DATA_FLOW.md) |
 | Setup, environment variables, npm scripts | [README.md](README.md) |
 | The server: where things are, how a version gets deployed, logs, backup and rollback | [deploy/README.md](deploy/README.md) |

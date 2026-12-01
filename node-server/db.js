@@ -252,23 +252,33 @@ async function inTransaction(work) {
   }
 }
 
-// Moves a place to the sources list (it turned out to be an aggregator or an
-// article). Its rating and note travel with it; the analysed place facts are
-// dropped. Returns null if the place doesn't exist or has no website.
-export async function convertPlaceToSource(id) {
+// Moves a place to `sources` or `links`. Its rating and note travel with it;
+// the analysed place facts are dropped. Returns the inserted row, or null if
+// the place doesn't exist or has no website.
+async function movePlaceTo(table, id) {
   return inTransaction(async (client) => {
     const { rows } = await client.query(`SELECT * FROM ${TABLE} WHERE "id" = $1 FOR UPDATE`, [id]);
     const place = rows[0];
     if (!place || !place.url) return null;
     const inserted = await client.query(
-      `INSERT INTO sources ("url", "name", "userRating", "userComment", "createdAt", "lastUpdated")
+      `INSERT INTO ${table} ("url", "name", "userRating", "userComment", "createdAt", "lastUpdated")
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
       [place.url, place.shortName || '', place.userRating, place.userComment,
         place.createdAt || todayISO(), todayISO()],
     );
     await client.query(`DELETE FROM ${TABLE} WHERE "id" = $1`, [id]);
-    return rowToSource(inserted.rows[0]);
+    return inserted.rows[0];
   });
+}
+
+// The place turned out to be an aggregator or an article.
+export async function convertPlaceToSource(id) {
+  return rowToSource(await movePlaceTo('sources', id));
+}
+
+// The place is a page worth bookmarking, not somewhere to go.
+export async function convertPlaceToLink(id) {
+  return rowToLink(await movePlaceTo('links', id));
 }
 
 // The reverse: a source that is really a place. It arrives with only its
@@ -287,6 +297,106 @@ export async function convertSourceToPlace(id) {
     await client.query('DELETE FROM sources WHERE "id" = $1', [id]);
     return rowToPlace(inserted.rows[0]);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Useful links: pages worth keeping bookmarked. Not a place, not an event,
+// and not read to find places or events. Same shape as a source, without a
+// link to a place.
+// ---------------------------------------------------------------------------
+
+function rowToLink(row) {
+  if (!row || row.id == null) return null;
+  const link = {
+    id: row.id,
+    url: row.url,
+    name: row.name || '',
+    status: row.status || 'active',
+    createdAt: row.createdAt || '',
+    lastUpdated: row.lastUpdated || '',
+  };
+  if (row.userRating != null) link.userRating = row.userRating;
+  if (row.userComment) link.userComment = row.userComment;
+  if (row.rejectedAt) link.rejectedAt = row.rejectedAt;
+  return link;
+}
+
+export async function listLinks({ status = 'active' } = {}) {
+  const { rows } = await pool.query('SELECT * FROM links WHERE "status" = $1', [status]);
+  return rows.map(rowToLink).filter(Boolean);
+}
+
+export async function getLinkByUrl(url) {
+  const { rows } = await pool.query(
+    'SELECT * FROM links WHERE url_key("url") = url_key($1)',
+    [url],
+  );
+  return rows.length ? rowToLink(rows[0]) : null;
+}
+
+export async function insertLink({ url, name }) {
+  const today = todayISO();
+  const { rows } = await pool.query(
+    `INSERT INTO links ("url", "name", "createdAt", "lastUpdated")
+     VALUES ($1, $2, $3, $3) RETURNING *`,
+    [url, name || '', today],
+  );
+  return rowToLink(rows[0]);
+}
+
+// Takes the same patch as updateSource: any of userRating, userComment, name.
+export async function updateLink(id, patch) {
+  const sets = [];
+  const params = [];
+  for (const [field, clean] of Object.entries(SOURCE_PATCHABLE)) {
+    if (!(field in patch)) continue;
+    params.push(clean(patch[field]));
+    sets.push(`"${field}" = $${params.length}`);
+  }
+  params.push(todayISO());
+  sets.push(`"lastUpdated" = $${params.length}`);
+  params.push(id);
+  const { rows } = await pool.query(
+    `UPDATE links SET ${sets.join(', ')} WHERE "id" = $${params.length} RETURNING *`,
+    params,
+  );
+  return rows.length ? rowToLink(rows[0]) : null;
+}
+
+export async function setLinkStatus(id, status) {
+  const { rows } = await pool.query(
+    `UPDATE links SET "status" = $1, "rejectedAt" = $2 WHERE "id" = $3 RETURNING *`,
+    [status, status === 'rejected' ? todayISO() : null, id],
+  );
+  return rows.length ? rowToLink(rows[0]) : null;
+}
+
+// Moves a row between `sources` and `links`, keeping its name, rating and
+// note. Returns the inserted row, or null if the row to move doesn't exist.
+async function moveUrlRow(from, to, id) {
+  return inTransaction(async (client) => {
+    const { rows } = await client.query(`SELECT * FROM ${from} WHERE "id" = $1 FOR UPDATE`, [id]);
+    const row = rows[0];
+    if (!row) return null;
+    const inserted = await client.query(
+      `INSERT INTO ${to} ("url", "name", "userRating", "userComment", "createdAt", "lastUpdated")
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [row.url, row.name || '', row.userRating, row.userComment,
+        row.createdAt || todayISO(), todayISO()],
+    );
+    await client.query(`DELETE FROM ${from} WHERE "id" = $1`, [id]);
+    return inserted.rows[0];
+  });
+}
+
+// A source that is only worth bookmarking, not reading for findings.
+export async function convertSourceToLink(id) {
+  return rowToLink(await moveUrlRow('sources', 'links', id));
+}
+
+// The reverse: a link that should be read for places and events.
+export async function convertLinkToSource(id) {
+  return rowToSource(await moveUrlRow('links', 'sources', id));
 }
 
 // ---------------------------------------------------------------------------

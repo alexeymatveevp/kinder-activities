@@ -14,6 +14,7 @@ What belongs in the database, and what does not, is defined in [RESEARCH_CRITERI
 │   places    fixed locations you can visit                              │
 │   events    anything with a time frame; optionally linked to a place   │
 │   sources   calendars, blogs, aggregators that are read for findings   │
+│   links     useful links: pages worth keeping bookmarked               │
 │   schema_migrations   which files of db/migrations have been applied   │
 └────────────────────────────────────────────────────────────────────────┘
                                    ▲
@@ -39,6 +40,7 @@ What belongs in the database, and what does not, is defined in [RESEARCH_CRITERI
       │                        │
       │  - Places list, map    │
       │  - Sources, Removed    │
+      │  - Useful links        │
       │  - Filter / search     │
       │  - Edit / rate         │
       └────────────────────────┘
@@ -60,6 +62,8 @@ The Python services never create or alter tables. `server/db_service.py` checks 
 | `002_places_and_sources.sql` | Renames `activities` to `places`, keyed by `id`; moves aggregators and articles to `sources`; map-only places lose their fake url |
 | `002_places_and_sources_down.sql` | Rollback of 002, run by hand (never applied automatically) |
 | `003_events.sql` | Creates `events` |
+| `004_links.sql` | Creates `links` (useful links) and moves the two pages the owner named as useful links into it, from `sources` or `places` |
+| `004_links_down.sql` | Rollback of 004, run by hand: links go back to `sources` |
 
 Identifiers are camelCase and double-quoted everywhere, matching the JSON served to the frontend.
 
@@ -106,6 +110,18 @@ The status of an event (starts in N days, on now, ends in N days, closed until a
 | `placeId` | Optional link to the place whose channel this is |
 | `status`, `rejectedAt`, `createdAt`, `lastUpdated` | |
 
+### `links`
+
+Useful links: pages worth keeping bookmarked that are not a place, not an event, and not read to find places or events. Nothing is analysed; a link is a URL, a name, a rating and a note.
+
+| Column | Notes |
+|--------|-------|
+| `id`, `url`, `name` | `url` is unique under `url_key()` |
+| `userRating`, `userComment` | |
+| `status`, `rejectedAt`, `createdAt`, `lastUpdated` | |
+
+One page sits in one list only: the API refuses to add a link whose URL is already a place or a source, and refuses to add a place whose URL is a link.
+
 ### What "the same URL" means
 
 `url_key(url)` is a SQL function used by both Node and Python: the scheme, a leading `www.`, the fragment and trailing slashes are ignored, and the host is lower-cased. `http://www.example.de/x/` and `https://example.de/x` are the same place.
@@ -127,6 +143,10 @@ All routes are under `/api`. Rows are addressed by numeric `id`.
 | `POST /places/:id/convert-to-source` | The place is really an aggregator or article |
 | `GET /sources?status=…`, `PATCH`, `DELETE /sources/:id`, `POST /sources/:id/restore` | Same pattern for sources |
 | `POST /sources/:id/convert-to-place` | The source is really a place |
+| `POST /places/:id/convert-to-link`, `POST /sources/:id/convert-to-link` | The place or source is only a page worth bookmarking |
+| `GET /links?status=…`, `PATCH`, `DELETE /links/:id`, `POST /links/:id/restore` | Same pattern for useful links |
+| `POST /links` | Add from `{ url, name? }`. Nothing is analysed; a rejected one is restored instead |
+| `POST /links/:id/convert-to-source` | The link should be read for places and events |
 | `GET /events?status=…&placeId=…` | List events; active listings hide events of removed places |
 | `POST /events`, `PATCH /events/:id` | Create and change events; cross-field rules are validated |
 | `DELETE /events/:id`, `POST /events/:id/restore` | Remove and restore |
@@ -186,7 +206,7 @@ A maps-only message (one Google Maps URL, optional free-text name) creates a pla
 
 ## Data Files
 
-There are none. Everything is in Postgres (`places`, `events`, `sources`), configured via the `DATABASE_URL` env var. The git-ignored `data/` folder belonged to the removed search pipeline and is no longer read or written.
+There are none. Everything is in Postgres (`places`, `events`, `sources`, `links`), configured via the `DATABASE_URL` env var. The git-ignored `data/` folder belonged to the removed search pipeline and is no longer read or written.
 
 ---
 
