@@ -32,6 +32,7 @@ const REMOVED_TAGS = { source: 'Source', link: 'Link', event: 'Event' }
 // the status from timeStatus() and the event.
 const WHEN_FILTERS = [
   { id: 'all', label: 'All', hint: 'Every event that is not over', test: () => true },
+  { id: 'new', label: 'New', hint: 'Added and not opened yet', test: (s, event) => !event.seenAt },
   { id: 'open', label: 'Open now', hint: 'Running today', test: (s) => s.phase === 'open' },
   { id: 'ending', label: 'Ending soon', hint: 'Running, and over within two weeks', test: (s) => s.endingSoon },
   { id: 'starting', label: 'Starting soon', hint: 'Starts within the next 30 days', test: (s) => s.startingSoon },
@@ -1141,9 +1142,25 @@ function statusTone(status) {
   return 'later'
 }
 
+// "kindaling.de" from a source page's address: the short name shown for it.
+function hostLabel(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
 // An event or a season: when it is, where, and where it stands today.
-function EventCard({ event, status, today, onRatingChange, onOpenNote, onRemove }) {
+function EventCard({ event, status, today, onRatingChange, onOpenNote, onRemove, onSeen }) {
   const hasNote = !!(event.userComment && event.userComment.trim())
+  // New until the owner opens its link (or clicks the mark itself).
+  const isNew = !event.seenAt
+  const markSeen = () => { if (isNew) onSeen(event.id) }
+  // The title opens the organiser's own page; when that is not known, the
+  // first source page it was found on.
+  const sourceUrls = event.sourceUrls || []
+  const mainLink = event.url || sourceUrls[0]
   const where = event.placeName || event.locationText
   const title = event.kind === 'season' && event.placeName
     ? `${event.placeName}: ${event.title}`
@@ -1151,13 +1168,15 @@ function EventCard({ event, status, today, onRatingChange, onOpenNote, onRemove 
   return (
     <article className="activity-list-item activity-list-item--event">
       <div className="activity-list-item__name activity-list-item__name--stacked">
-        {event.url ? (
+        {mainLink ? (
           <a
             className="activity-list-item__name-text activity-list-item__source-link"
-            href={event.url}
+            href={mainLink}
             target="_blank"
             rel="noopener noreferrer"
-            title={event.url}
+            title={event.url ? `Organiser's page: ${event.url}` : `Found on: ${mainLink}`}
+            onClick={markSeen}
+            onAuxClick={markSeen}
           >
             {title}
           </a>
@@ -1169,8 +1188,37 @@ function EventCard({ event, status, today, onRatingChange, onOpenNote, onRemove 
           {where && event.kind !== 'season' ? ` · ${where}` : ''}
           {event.timeNote ? ` · ${event.timeNote}` : ''}
         </span>
+        {sourceUrls.length > 0 && (
+          <span className="activity-list-item__found-on">
+            Found on
+            {sourceUrls.map((url) => (
+              <a
+                key={url}
+                className="source-chip"
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={url}
+                onClick={markSeen}
+                onAuxClick={markSeen}
+              >
+                {hostLabel(url)}
+              </a>
+            ))}
+          </span>
+        )}
       </div>
 
+      {isNew && (
+        <button
+          type="button"
+          className="time-status time-status--new"
+          onClick={markSeen}
+          title="Found recently and not opened yet. Click to mark as seen."
+        >
+          New
+        </button>
+      )}
       <span className={`time-status time-status--${statusTone(status)}`}>{status.label}</span>
       {status.prepare && (
         <span className="time-status time-status--prepare">{status.prepare.label}</span>
@@ -1820,6 +1868,16 @@ function App() {
     }
   }, [replaceEvent])
 
+  // Opening an event's link (or clicking its "New" mark) makes it seen. A
+  // failure is only logged: the link has opened, and the mark stays for next time.
+  const handleEventSeen = useCallback(async (id) => {
+    try {
+      replaceEvent(await api.markEventSeen(id))
+    } catch (error) {
+      console.error('Error marking event as seen:', error)
+    }
+  }, [replaceEvent])
+
   const handleRemoveEvent = useCallback(async (id) => {
     try {
       const event = await api.rejectEvent(id)
@@ -2018,6 +2076,7 @@ function App() {
           onRatingChange={handleEventRatingChange}
           onOpenNote={(e) => setEventNoteId(e.id)}
           onRemove={handleRemoveEvent}
+          onSeen={handleEventSeen}
         />
       ))}
     </div>

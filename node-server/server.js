@@ -35,6 +35,7 @@ import {
   insertEvent,
   updateEvent,
   setEventStatus,
+  markEventSeen,
 } from './db.js';
 import { runMigrations } from './migrate.js';
 
@@ -538,7 +539,7 @@ function cleanText(value) {
 
 const EVENT_TEXT_FIELDS = [
   'description', 'url', 'locationText', 'googleMapsLink', 'timeNote', 'prepareNote',
-  'ageNote', 'price', 'bookingNote', 'sourceUrl', 'checkedAt', 'userComment',
+  'ageNote', 'price', 'bookingNote', 'checkedAt', 'userComment',
 ];
 
 // Validates the event fields present in `body` and returns them cleaned.
@@ -587,6 +588,20 @@ function cleanEventFields(body) {
       fields.dates = days;
       fields.startDate = days[0];
       fields.endDate = days[days.length - 1];
+    }
+  }
+  if ('sourceUrls' in body) {
+    // The source pages the event was found on. Order is kept; repeats go.
+    if (body.sourceUrls == null) {
+      fields.sourceUrls = null;
+    } else if (!Array.isArray(body.sourceUrls)) {
+      throw new HttpError(400, 'sourceUrls must be a list of URLs');
+    } else {
+      const urls = [...new Set(body.sourceUrls.map((u) => String(u ?? '').trim()))];
+      if (!urls.every((u) => /^https?:\/\/\S+$/.test(u))) {
+        throw new HttpError(400, 'Each entry of sourceUrls must be an http(s) URL');
+      }
+      fields.sourceUrls = urls.length ? urls : null;
     }
   }
   if ('repeatsYearly' in body) fields.repeatsYearly = body.repeatsYearly === true;
@@ -665,6 +680,13 @@ app.patch('/api/events/:id', route('update event', async (req, res) => {
   }
   await checkEventAsWhole({ ...existing, ...patch });
   res.json({ success: true, event: await updateEvent(existing.id, patch) });
+}));
+
+// The owner opened the event, so it is no longer new.
+app.post('/api/events/:id/seen', route('mark event as seen', async (req, res) => {
+  const event = await markEventSeen(parseId(req.params.id));
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
 }));
 
 // Removing rejects the event: hidden, but remembered so it isn't added again.

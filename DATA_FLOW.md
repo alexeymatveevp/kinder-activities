@@ -64,6 +64,8 @@ The Python services never create or alter tables. `server/db_service.py` checks 
 | `003_events.sql` | Creates `events` |
 | `004_links.sql` | Creates `links` (useful links) and moves the two pages the owner named as useful links into it, from `sources` or `places` |
 | `004_links_down.sql` | Rollback of 004, run by hand: links go back to `sources` |
+| `005_event_seen.sql` | Adds `events.seenAt`; every event already stored counts as seen |
+| `006_event_sources.sql` | Replaces `events.sourceUrl` with the list `sourceUrls` |
 
 Identifiers are camelCase and double-quoted everywhere, matching the JSON served to the frontend.
 
@@ -89,14 +91,16 @@ An event may belong to a place (`placeId`) or stand alone. A place's season, suc
 | Column | Notes |
 |--------|-------|
 | `id`, `placeId`, `kind` | `kind` is `event` or `season`; a season needs a place |
-| `title`, `description`, `url`, `locationText`, `googleMapsLink` | What and where |
+| `title`, `description`, `url`, `locationText`, `googleMapsLink` | What and where. `url` is the organiser's own page; the app's title link opens it, or the first of `sourceUrls` when it is empty |
 | `startDate`, `endDate` | `endDate` empty means "not announced"; a one-day event has both equal |
 | `startPrecision`, `endPrecision` | `day` or `month`. `month` marks the date as approximate |
 | `dates` | Individual days when they are not contiguous. `startDate` and `endDate` are then the first and last |
 | `timeNote` | Time slots, "sold out" |
 | `repeatsYearly` | A yearly season whose end has passed is shown rolled forward a year, as approximate |
 | `prepareFrom`, `prepareNote` | When to act ahead: booking opens, registration deadline |
-| `ageMin`, `ageNote`, `price`, `bookingNote`, `sourceUrl`, `checkedAt` | As for places |
+| `ageMin`, `ageNote`, `price`, `bookingNote`, `checkedAt` | As for places. An event added by the scout has no `checkedAt`: its facts come from a source's listing and are not confirmed |
+| `sourceUrls` | Every source page the event was found on, the most detailed first. The app lists them under the event as "Found on" links |
+| `seenAt` | The day the owner first opened the event. Empty means **new**: the app marks it and offers a "New" filter. Opening the event's link, or clicking the mark, sets it |
 | `userRating`, `userComment`, `status`, `rejectedAt`, `createdAt`, `lastUpdated` | As for places |
 
 The status of an event (starts in N days, on now, ends in N days, closed until a date, booking opens) is **not stored**. It is computed in the browser by `src/timeStatus.js`, because the app caches API responses for up to a day. `npm test` runs its unit tests.
@@ -150,6 +154,7 @@ All routes are under `/api`. Rows are addressed by numeric `id`.
 | `GET /events?status=…&placeId=…` | List events; active listings hide events of removed places |
 | `POST /events`, `PATCH /events/:id` | Create and change events; cross-field rules are validated |
 | `DELETE /events/:id`, `POST /events/:id/restore` | Remove and restore |
+| `POST /events/:id/seen` | The owner opened the event; it stops being new |
 
 The API has no authentication.
 

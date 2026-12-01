@@ -409,7 +409,7 @@ export const EVENT_FIELDS = [
   'placeId', 'kind', 'title', 'description', 'url', 'locationText', 'googleMapsLink',
   'startDate', 'endDate', 'startPrecision', 'endPrecision', 'dates', 'timeNote',
   'repeatsYearly', 'prepareFrom', 'prepareNote', 'ageMin', 'ageNote', 'price',
-  'bookingNote', 'sourceUrl', 'checkedAt', 'userRating', 'userComment',
+  'bookingNote', 'sourceUrls', 'checkedAt', 'userRating', 'userComment',
 ];
 
 function rowToEvent(row) {
@@ -430,8 +430,8 @@ function rowToEvent(row) {
   };
   for (const field of [
     'description', 'url', 'locationText', 'googleMapsLink', 'timeNote', 'prepareFrom',
-    'prepareNote', 'ageNote', 'price', 'bookingNote', 'sourceUrl', 'checkedAt',
-    'userComment', 'rejectedAt', 'placeName',
+    'prepareNote', 'ageNote', 'price', 'bookingNote', 'checkedAt',
+    'userComment', 'rejectedAt', 'placeName', 'seenAt',
   ]) {
     if (row[field]) event[field] = row[field];
   }
@@ -439,6 +439,8 @@ function rowToEvent(row) {
     if (row[field] != null) event[field] = row[field];
   }
   if (row.dates && row.dates.length) event.dates = row.dates;
+  // Every source page the event was found on, the most detailed first.
+  if (row.sourceUrls && row.sourceUrls.length) event.sourceUrls = row.sourceUrls;
   return event;
 }
 
@@ -523,6 +525,16 @@ export async function setEventStatus(id, status) {
   const { rowCount } = await pool.query(
     'UPDATE events SET "status" = $1, "rejectedAt" = $2 WHERE "id" = $3',
     [status, status === 'rejected' ? todayISO() : null, id],
+  );
+  return rowCount ? getEventById(id) : null;
+}
+
+// Marks an event as seen by the owner. An event without "seenAt" is new; the
+// first day it was opened is kept.
+export async function markEventSeen(id) {
+  const { rowCount } = await pool.query(
+    'UPDATE events SET "seenAt" = COALESCE("seenAt", $1) WHERE "id" = $2',
+    [todayISO(), id],
   );
   return rowCount ? getEventById(id) : null;
 }

@@ -544,6 +544,46 @@
   color: #993c1d;
 }
 
+/* The source pages an event was found on, as small links under its dates. */
+.activity-list-item__found-on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.15rem;
+  font-family: 'Quicksand', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.source-chip {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: var(--text-secondary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.source-chip:hover {
+  background: #dfe7f1;
+  text-decoration: underline;
+}
+
+/* "New": an event the owner has not opened yet. A button, so it can be clicked away. */
+.time-status--new {
+  border: none;
+  background: var(--accent-coral);
+  color: white;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.time-status--new:hover {
+  background: #e25a59;
+}
+
 /* Events page: three months as calendar grids, above the filters and list. */
 .event-calendar {
   display: grid;

@@ -103,6 +103,10 @@ export const api = {
   updateEvent: async (id, patch, fallbackError) =>
     (await request(`/events/${id}`, { method: 'PATCH', body: patch, fallbackError })).event,
 
+  // The owner opened the event: it stops being "new".
+  markEventSeen: async (id) =>
+    (await request(`/events/${id}/seen`, { method: 'POST', fallbackError: 'Failed to mark the event as seen' })).event,
+
   rejectEvent: async (id) =>
     (await request(`/events/${id}`, { method: 'DELETE', fallbackError: 'Failed to remove event' })).event,
 
