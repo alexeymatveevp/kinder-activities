@@ -2,6 +2,8 @@ data/
 backups/
 # Server address and login. The repository is public; see deploy/README.md.
 deploy/SERVER.local.md
+# Any other notes that stay on the owner's machine
+*.local.md
 server/venv/
 scripts/
 env.example

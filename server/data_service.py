@@ -6,7 +6,6 @@ result is turned into the fields that get stored.
 """
 import re
 from typing import TypedDict, Optional
-from urllib.parse import urlparse
 
 from db_service import (
     load_all_activities,
@@ -44,20 +43,6 @@ class Activity(TypedDict, total=False):
     price: Optional[str]
     ageMin: Optional[int]
     ageNote: Optional[str]
-
-
-def normalize_url(url: str) -> str:
-    """Normalize a URL for comparing entries of data/all-urls.json.
-
-    Database lookups don't use this: they go through the url_key() SQL
-    function so Node and Python agree on what "the same URL" means.
-    """
-    try:
-        parsed = urlparse(url)
-        path = parsed.path.rstrip("/")
-        return f"{parsed.scheme}://{parsed.hostname.lower()}{path}{parsed.query}"
-    except Exception:
-        return url.lower().rstrip("/")
 
 
 def hostname_label(url: str) -> str:

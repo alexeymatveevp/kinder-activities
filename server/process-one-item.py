@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """
 Process a single URL through the full pipeline (same as the Telegram bot):
-1. Check if URL exists in all-urls.json
-2. Add URL to all-urls.json
-3. Check if URL is alive
-4. Run analyser to extract info
-5. Save to the database
+1. Check if URL is alive
+2. Run analyser to extract info
+3. Save to the database (the existing row is found there, by id or by URL)
 
 Usage:
     python process-one-item.py <URL> [--place-id N] [--preserve-name]
@@ -21,20 +19,13 @@ import sys
 import json
 import asyncio
 import aiohttp
-from pathlib import Path
-from datetime import date
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from analyser import analyse_url
-from data_service import normalize_url, save_or_update_activity, build_place_fields
-
-# Paths
-SCRIPT_DIR = Path(__file__).parent
-DATA_DIR = SCRIPT_DIR.parent / "data"
-ALL_URLS_FILE = DATA_DIR / "all-urls.json"
+from data_service import save_or_update_activity, build_place_fields
 
 # Request settings for alive check
 TIMEOUT = 10
@@ -42,54 +33,6 @@ USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36
 
 # Prefix of the machine-readable last line; mirrored in node-server/server.js.
 RESULT_PREFIX = "RESULT_JSON:"
-
-
-# ============================================================
-# all-urls.json management
-# ============================================================
-
-def load_all_urls() -> list[dict]:
-    try:
-        with open(ALL_URLS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return []
-
-
-def save_all_urls(urls: list[dict]) -> None:
-    with open(ALL_URLS_FILE, "w", encoding="utf-8") as f:
-        json.dump(urls, f, indent=2, ensure_ascii=False)
-
-
-def url_exists_in_all_urls(url: str) -> bool:
-    all_urls = load_all_urls()
-    normalized = normalize_url(url)
-    for entry in all_urls:
-        if normalize_url(entry.get("url", "")) == normalized:
-            return True
-    return False
-
-
-def add_url_to_all_urls(url: str) -> None:
-    all_urls = load_all_urls()
-    new_entry = {
-        "url": url,
-        "source": "cli",
-        "addedAt": date.today().isoformat(),
-    }
-    all_urls.append(new_entry)
-    save_all_urls(all_urls)
-
-
-def update_url_in_all_urls(url: str, alive: bool, content_type: str) -> None:
-    all_urls = load_all_urls()
-    normalized = normalize_url(url)
-    for entry in all_urls:
-        if normalize_url(entry.get("url", "")) == normalized:
-            entry["alive"] = alive
-            entry["contentType"] = content_type
-            break
-    save_all_urls(all_urls)
 
 
 # ============================================================
@@ -151,24 +94,14 @@ async def process_url(
     {"saved": False, "reason": ...}. `place_id` pins the row to update (the
     Reanalyse flow); without it the row is found by URL or created.
     """
-    # Step 1: Check if URL exists in all-urls.json
-    if url_exists_in_all_urls(url):
-        print(f"ℹ️  URL already in database: {url}")
-        print("    Re-analyzing and updating information.")
-    else:
-        # Step 2: Add to all-urls.json
-        add_url_to_all_urls(url)
-        print(f"📥 Added to URL database: {url}")
-
-    # Step 3: Check if alive
+    # Step 1: Check if alive
     print(f"🔍 Checking if website is alive...")
 
     is_alive, content_type = await check_url_alive(url)
-    update_url_in_all_urls(url, is_alive, content_type)
 
     if not is_alive:
         print(f"❌ Website is not accessible: {url}")
-        print("   The URL has been saved but cannot be analyzed right now.")
+        print("   It cannot be analyzed right now. Nothing was saved.")
         return {"saved": False, "reason": "The website is not accessible right now."}
 
     if content_type != "website":
@@ -178,7 +111,7 @@ async def process_url(
 
     print(f"✅ Website is alive (type: {content_type})")
 
-    # Step 4: Run analyser
+    # Step 2: Run analyser
     print(f"🤖 Analyzing website content...")
 
     try:
@@ -189,7 +122,7 @@ async def process_url(
             print(f"   Error: {analysis.error or 'Unknown error'}")
             return {"saved": False, "reason": f"Analysis failed: {analysis.error or 'unknown error'}"}
 
-        # Step 5: Save to DB (preserves shortName / category when those flags are set)
+        # Step 3: Save to DB (preserves shortName / category when those flags are set)
         fields = build_place_fields(
             analysis,
             preserve_name=preserve_name,

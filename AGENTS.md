@@ -23,9 +23,8 @@ Read this file first. It says where everything is written down and which rules a
 | `src/` | React frontend. `App.jsx` is the app, `api.js` holds every call to the backend, `EventCalendar.jsx` the calendar, `MapScreen.jsx` the map. `timeStatus.js` and `calendarDates.js` are pure date logic with tests next to them |
 | `node-server/` | Express API. `server.js` has the routes, `db.js` the SQL, `migrate.js` applies `db/migrations` |
 | `db/migrations/` | The database schema, as numbered SQL files |
-| `server/` | Python: `analyser.py`, `crawler.py`, `llm_service.py` (extract facts from a website), `process-one-item.py` (run by the API for Add and Reanalyse), `bot.py` (Telegram), `serp.py` and `run.py` (search pipeline), `db_service.py` and `data_service.py` (storage) |
+| `server/` | Python: `analyser.py`, `crawler.py`, `llm_service.py` (extract facts from a website), `process-one-item.py` (run by the API for Add and Reanalyse), `bot.py` (Telegram), `db_service.py` and `data_service.py` (storage) |
 | `deploy/` | `update-vps.sh` and the server guide |
-| `data/` | Local working files and backups. Not in git |
 | `.claude/launch.json` | Starts the API against the local dev database, and the web dev server |
 
 GitHub: `alexeymatveevp/kinder-activities`. The repository is **public**. The branch `main` is what the server runs.
@@ -76,9 +75,9 @@ The dev database is `kinder_activities_dev` (`postgresql://localhost:5432/kinder
 ## Known gaps
 
 - The API has no login.
-- The SerpAPI key is written in `server/serp.py`.
+- A SerpAPI key is in the git history (in the removed `server/serp.py`). It counts as leaked until it is revoked at SerpAPI.
 - The crawler does not run JavaScript, so sites that render in the browser come back empty.
-- The Telegram bot and the batch search pipeline (`npm run run`) have not been run since the split into places, events and sources. They compile; treat them as untested.
+- The Telegram bot has not been run since the split into places, events and sources. It compiles; treat it as untested.
 - Events can only be created through the API. The app shows, rates and removes them but has no form to add one.
 - Sources cannot be created directly or linked to a place yet (`sources.placeId` exists, nothing sets it). The same goes for the `watched` flag on places.
-- The research agents described in the criteria (a scout that reads sources, a resolver that removes duplicates) do not exist yet. Events so far were added by hand, following the same steps.
+- The research agents described in the criteria (a scout that reads sources, a resolver that removes duplicates) do not exist yet. The old keyword-search pipeline (SerpAPI) was removed, so nothing searches the web for new entries. Events so far were added by hand, following the same steps.

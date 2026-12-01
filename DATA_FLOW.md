@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Kinder Activities** discovers and catalogues kid-friendly activities in Munich and Bavaria. It combines Google search, web crawling, and LLM analysis. A **PostgreSQL** database is the source of truth; a small **Express** server (Node) serves the React frontend; Python scripts enrich the database.
+**Kinder Activities** discovers and catalogues kid-friendly activities in Munich and Bavaria. It combines web crawling and LLM analysis. A **PostgreSQL** database is the source of truth; a small **Express** server (Node) serves the React frontend; Python scripts enrich the database.
 
 What belongs in the database, and what does not, is defined in [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md).
 
@@ -24,8 +24,8 @@ What belongs in the database, and what does not, is defined in [RESEARCH_CRITERI
       │  Express API (Node) │  │  Python     │  │  Telegram    │
       │  node-server/       │  │  Scripts    │  │  Bot         │
       │                     │  │             │  │              │
-      │  migrate.js         │  │  run.py     │  │  bot.py      │
-      │  db.js (pg)         │  │  serp.py    │  │              │
+      │  migrate.js         │  │  process-   │  │  bot.py      │
+      │  db.js (pg)         │  │  one-item   │  │              │
       │  server.js (:3002)  │  │  analyser   │  │              │
       │                     │  │  crawler    │  │              │
       └──────────┬──────────┘  │  distance   │  └──────────────┘
@@ -135,82 +135,23 @@ The API has no authentication.
 
 ---
 
-## Full Pipeline (`run.py`)
+## Analysing a website (`analyser.py`)
 
-Execute `npm run run` to run steps 1–4 in sequence:
+`analyse_url()` crawls one website, extracts structured data with an LLM and adds travel times. It is called for one URL at a time: by `process-one-item.py` (Add and Reanalyse in the app, or the command line) and by the Telegram bot. Both first check that the URL answers and is an HTML page.
 
-```
-Step 1: serp.py                        → data/serp/query.json
-Step 2: merge-serp-query-to-allurls.py → updates data/all-urls.json
-Step 3: check-alive.py                 → updates data/all-urls.json (alive + contentType)
-Step 4: run_analyser_for_all_urls.py   → writes to Postgres (places)
-```
+Nothing searches the web for new URLs. An earlier keyword-search pipeline (SerpAPI, `run.py`, a URL list in `data/all-urls.json`) was removed on 2026-12-01. Whether a URL is already known is answered by the database: as a place (active **or rejected**) or as a source.
 
----
-
-## Step 1: SERP Search (`serp.py`)
-
-**Purpose:** Find new activity URLs via Google Search using SerpAPI.
-
-- Generates random queries combining keyword groups:
-  - **A:** "Kinder", "mit Kindern", "Familie"
-  - **B:** "Aktivitäten", "Freizeit", "Ausflüge", "Tipps"
-  - **C:** "München", "Umgebung München", "Bayern"
-  - **Extra filters:** "Indoor", "Geheimtipps", "Wochenende", "Kleinkinder", "kostenlos"
-- Runs 1 query × 10 pages × 10 results per run
-
-**Output:**
-- `data/serp/query.json` — list of `{title, link, snippet}`
-- `data/serp/last-serp-requests.json` — metadata
-
----
-
-## Step 2: Merge SERP Results (`merge-serp-query-to-allurls.py`)
-
-Adds new URLs from `data/serp/query.json` into `data/all-urls.json`.
-
-**Entry schema:**
-```json
-{
-  "url": "https://example.com",
-  "visited": false,
-  "title": "Google Search Title",
-  "snippet": "Snippet text",
-  "alive": true,
-  "contentType": "website"
-}
-```
-
----
-
-## Step 3: Check Alive (`check-alive.py`)
-
-Verifies which URLs are reachable and determines content type.
-
-- Concurrent HEAD/GET requests via aiohttp (max 10 concurrent)
-- Sets `alive` (status < 400) and `contentType` (website, pdf, json, …)
-
-Only URLs with `contentType === "website"` and `alive === true` proceed to Step 4.
-
----
-
-## Step 4: Analyse & Extract (`run_analyser_for_all_urls.py`)
-
-Crawls websites, extracts structured data with an LLM, and writes places to Postgres.
-
-**Filter:** only alive website URLs that are not yet known. A URL is known if it is a place (active **or rejected**) or a source, so nothing the user removed is analysed again.
-
-### 4a. Web Crawling (`crawler.py` — Scrapy)
+### Web Crawling (`crawler.py` — Scrapy)
 - Crawls up to 10 pages per site (main + 9 linked)
 - Prioritizes links with keywords: kontakt, preise, öffnungszeiten, anfahrt, angebot, about, etc.
 - Strips scripts, styles, navigation, footers
 - Does not run JavaScript, so pages that render in the browser come back empty
 
-### 4b. LLM Analysis (`llm_service.py` — OpenAI gpt-4o-mini)
+### LLM Analysis (`llm_service.py` — OpenAI gpt-4o-mini)
 - Truncates content to 100,000 chars
 - Extracts: **category**, **openHours**, **address**, **prices**, **services**, **description**, **shortName**, **ageRange**
 
-### 4c. Distance Calculation (`distance_from_home.py`)
+### Distance Calculation (`distance_from_home.py`)
 If address is found:
 1. Geocode via Nominatim (OpenStreetMap — free)
 2. Driving time via OSRM (free routing engine)
@@ -245,39 +186,23 @@ A maps-only message (one Google Maps URL, optional free-text name) creates a pla
 
 ## Data Files
 
-| File | Purpose | Status |
-|------|---------|--------|
-| Postgres `places`, `events`, `sources` | Source of truth | **Active** |
-| `data/all-urls.json` | URL candidate list with alive/contentType metadata | **Active** — updated by pipeline |
-| `data/serp/query.json` | Latest SERP search results | **Active** — overwritten each run |
-| `data/serp/last-serp-requests.json` | SERP run metadata | **Active** |
-| `data/cleanup/` | One-off review of aggregator rows and backups (2026-11-30) | Reference |
-
-The Postgres connection is configured via the `DATABASE_URL` env var.
+There are none. Everything is in Postgres (`places`, `events`, `sources`), configured via the `DATABASE_URL` env var. The git-ignored `data/` folder belonged to the removed search pipeline and is no longer read or written.
 
 ---
 
 ## Module Dependency Map
 
 ```
-run.py (orchestrator)
-├── serp.py (SerpAPI search)
-├── merge-serp-query-to-allurls.py (JSON merge)
-├── check-alive.py (aiohttp concurrent checks)
-└── run_analyser_for_all_urls.py
-    ├── analyser.py
-    │   ├── crawler.py (Scrapy spider)
-    │   ├── llm_service.py (OpenAI gpt-4o-mini)
-    │   └── distance_from_home.py (OSRM + Nominatim)
-    └── data_service.py (build_place_fields, save_or_update_activity)
-        └── db_service.py (PostgreSQL — psycopg)
+process-one-item.py (run by the API for Add and Reanalyse)
+├── analyser.py
+│   ├── crawler.py (Scrapy spider)
+│   ├── llm_service.py (OpenAI gpt-4o-mini)
+│   └── distance_from_home.py (OSRM + Nominatim)
+└── data_service.py (build_place_fields, save_or_update_activity)
+    └── db_service.py (PostgreSQL — psycopg)
 
 bot.py (Telegram bot)
 ├── analyser.py (same pipeline)
-└── data_service.py
-
-process-one-item.py (run by the API for Add and Reanalyse)
-├── analyser.py
 └── data_service.py
 
 node-server/server.js (Express API, :3002)
@@ -301,5 +226,3 @@ src/App.jsx (React)
 | `OPENAI_API_KEY` | `llm_service.py` | LLM analysis |
 | `TELEGRAM_BOT_TOKEN` | `bot.py` | Telegram bot (optional) |
 | `VITE_BASE_PATH` | Vite build | Sub-path the frontend is served under |
-
-SerpAPI key is hardcoded in `serp.py`.

@@ -1,20 +1,15 @@
 """
 Telegram Bot for Kinder Activities
 
-Pipeline (same as run.py but for single URL):
-1. Check if URL exists in all-urls.json
-2. Add URL to all-urls.json
-3. Check if URL is alive
-4. Run analyser to extract info
-5. Save to data.json
+Pipeline for one URL (same as process-one-item.py):
+1. Check if URL is alive
+2. Run analyser to extract info
+3. Save to the database
 """
 import asyncio
 import os
 import re
-import json
 import aiohttp
-from pathlib import Path
-from datetime import date
 from typing import Optional
 from urllib.parse import quote, unquote_plus, urlparse
 
@@ -23,16 +18,11 @@ from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 
 from analyser import analyse_url, CrawlResult
-from data_service import normalize_url, save_or_update_activity, build_place_fields, hostname_label
+from data_service import save_or_update_activity, build_place_fields, hostname_label
 from db_service import get_activity_by_url
 
 # Load environment variables
 load_dotenv()
-
-# Paths
-SCRIPT_DIR = Path(__file__).parent
-DATA_DIR = SCRIPT_DIR.parent / "data"
-ALL_URLS_FILE = DATA_DIR / "all-urls.json"
 
 # Bot token
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
@@ -198,62 +188,7 @@ def split_activity_and_maps_urls(urls: list[str]) -> tuple[Optional[str], Option
 
 
 # ============================================================
-# all-urls.json management
-# ============================================================
-
-def load_all_urls() -> list[dict]:
-    """Load URLs from all-urls.json"""
-    try:
-        with open(ALL_URLS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return []
-
-
-def save_all_urls(urls: list[dict]) -> None:
-    """Save URLs to all-urls.json"""
-    with open(ALL_URLS_FILE, "w", encoding="utf-8") as f:
-        json.dump(urls, f, indent=2, ensure_ascii=False)
-
-
-def url_exists_in_all_urls(url: str) -> bool:
-    """Check if URL already exists in all-urls.json"""
-    all_urls = load_all_urls()
-    normalized = normalize_url(url)
-    for entry in all_urls:
-        if normalize_url(entry.get("url", "")) == normalized:
-            return True
-    return False
-
-
-def add_url_to_all_urls(url: str) -> None:
-    """Add a new URL to all-urls.json"""
-    all_urls = load_all_urls()
-    new_entry = {
-        "url": url,
-        "source": "telegram-bot",
-        "addedAt": date.today().isoformat(),
-    }
-    all_urls.append(new_entry)
-    save_all_urls(all_urls)
-
-
-def update_url_in_all_urls(url: str, alive: bool, content_type: str) -> None:
-    """Update URL entry in all-urls.json with alive status and content type"""
-    all_urls = load_all_urls()
-    normalized = normalize_url(url)
-    
-    for entry in all_urls:
-        if normalize_url(entry.get("url", "")) == normalized:
-            entry["alive"] = alive
-            entry["contentType"] = content_type
-            break
-    
-    save_all_urls(all_urls)
-
-
-# ============================================================
-# Alive check (like check-alive.py)
+# Alive check
 # ============================================================
 
 def get_content_type_label(content_type: str | None) -> str:
@@ -345,7 +280,7 @@ async def check_url_alive(url: str) -> tuple[bool, str]:
 
 
 # ============================================================
-# Save to data.json (like run_analyser_for_all_urls.py)
+# Save to the database
 # ============================================================
 
 def save_analysis_to_data(result: CrawlResult, google_maps_link: Optional[str] = None) -> bool:
@@ -568,35 +503,26 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 async def process_url_pipeline(update: Update, url: str, google_maps_link: Optional[str] = None) -> None:
     """
     Process a single URL through the full pipeline:
-    1. Check if URL exists in all-urls.json
-    2. Add URL to all-urls.json
-    3. Check if URL is alive
-    4. Run analyser
-    5. Save to data.json
+    1. Check if URL is alive
+    2. Run analyser
+    3. Save to the database
     """
-    # Step 1: Check if URL already exists
-    if url_exists_in_all_urls(url):
+    # Tell the owner when the place is already known (looked up in the database)
+    if get_activity_by_url(url):
         await update.message.reply_text(
             f"ℹ️ This URL is already in our database:\n{url}\n\n"
             f"I'll re-analyze it and update the information."
         )
-    else:
-        # Step 2: Add to all-urls.json
-        add_url_to_all_urls(url)
-        await update.message.reply_text(f"📥 Added to URL database: {url[:50]}...")
 
-    # Step 3: Check if alive
+    # Step 1: Check if alive
     status_msg = await update.message.reply_text(f"🔍 Checking if website is alive...")
     
     is_alive, content_type = await check_url_alive(url)
     
-    # Update all-urls.json with alive status
-    update_url_in_all_urls(url, is_alive, content_type)
-    
     if not is_alive:
         await status_msg.edit_text(
             f"❌ Website is not accessible: {url}\n\n"
-            f"The URL has been saved but cannot be analyzed right now."
+            f"It cannot be analyzed right now. Nothing was saved."
         )
         return
     
@@ -607,7 +533,7 @@ async def process_url_pipeline(update: Update, url: str, google_maps_link: Optio
         )
         return
     
-    # Step 4: Run analyser
+    # Step 2: Run analyser
     await status_msg.edit_text(f"🤖 Analyzing website content...\n\nThis may take a moment...")
     
     try:
@@ -626,7 +552,7 @@ async def process_url_pipeline(update: Update, url: str, google_maps_link: Optio
             )
             return
 
-        # Step 5: Save to DB (with optional Google Maps link supplied by user)
+        # Step 3: Save to DB (with optional Google Maps link supplied by user)
         save_analysis_to_data(analysis, google_maps_link=google_maps_link)
 
         # Send result

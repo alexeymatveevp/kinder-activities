@@ -15,13 +15,7 @@
     "preview": "vite preview",
     "bot": "server/venv/bin/python server/bot.py",
     "analyse": "server/venv/bin/python server/analyser.py",
-    "crawl": "server/venv/bin/python server/analyser.py --crawl-only",
-    "check-alive": "server/venv/bin/python server/check-alive.py",
-    "analyse-all": "server/venv/bin/python server/run_analyser_for_all_urls.py",
-    "run": "server/venv/bin/python server/run.py",
-    "search": "server/venv/bin/python server/serp.py",
-    "test-serp": "server/venv/bin/python server/test_serp.py",
-    "merge-serp": "server/venv/bin/python server/merge-serp-query-to-allurls.py"
+    "crawl": "server/venv/bin/python server/analyser.py --crawl-only"
   },
   "dependencies": {
     "dotenv": "^17.2.3",

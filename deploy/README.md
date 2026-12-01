@@ -133,11 +133,11 @@ There is also a web UI for the database (pgweb) behind a password; its address i
 
 - **The Caddyfile still has rewrites from `/.netlify/functions/...` to `/api/activities...`.** They date from when the app ran on Netlify. Those API routes no longer exist; the rewrites are dead and can be removed.
 - **`.env` on the server has `KINDER_DB_PATH` and `KINDER_SQLITE_PATH`.** They are left over from the SQLite version; nothing reads them.
-- **The daily script creates `data/data.json` if it is missing.** Nothing reads that file any more.
+- **The daily script creates `data/data.json` if it is missing.** Nothing reads that file, or anything else in `data/`, any more.
 - **`npm ci` on the server reports vulnerable packages.** They are in the build tooling; nobody has reviewed them.
 
 ## Open issues
 
 - The API has no login. Anyone who knows the address can read, edit and remove entries, and trigger analyser runs that cost money.
-- The SerpAPI key is written in `server/serp.py`, in a public repository.
+- A SerpAPI key is in the git history of a public repository (in the removed `server/serp.py`). It counts as leaked until it is revoked at SerpAPI.
 - The daily job takes no backup before it applies migrations.

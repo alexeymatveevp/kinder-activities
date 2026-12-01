@@ -1,6 +1,6 @@
 # Kinder Activities
 
-A tool to discover and catalogue kid-friendly activities in Munich and Bavaria. Combines Google search, web crawling, and LLM analysis.
+A tool to discover and catalogue kid-friendly activities in Munich and Bavaria. Combines web crawling and LLM analysis.
 
 Self-hosted: a React frontend served by any static-file host, a small Express API (Node), and a **PostgreSQL** database.
 
@@ -15,7 +15,7 @@ Agents and new contributors: start with [AGENTS.md](AGENTS.md). The running serv
 npm install
 cd node-server && npm install && cd ..
 
-# Python deps (for the enrichment pipeline and Telegram bot)
+# Python deps (for the analyser and Telegram bot)
 cd server && python -m venv venv && source venv/bin/activate && pip install -r requirements.txt && cd ..
 ```
 
@@ -30,7 +30,7 @@ cp env.example .env
 | Variable | Purpose |
 |----------|---------|
 | `DATABASE_URL` | PostgreSQL connection string. Required by both the Node API and the Python services. |
-| `OPENAI_API_KEY` | Required for LLM analysis (`analyse`, `analyse-all`, `bot`) |
+| `OPENAI_API_KEY` | Required for LLM analysis (`analyse`, `bot`, Add and Reanalyse in the app) |
 | `TELEGRAM_BOT_TOKEN` | Required for `npm run bot` |
 | `VITE_BASE_PATH` | Optional sub-path the frontend is served under (e.g. `kinder-activities`) |
 
@@ -54,7 +54,7 @@ npm run dev:all
 
 Open http://localhost:5173.
 
-The schema is created by the migrations when the API starts; populate the DB via the enrichment pipeline (`npm run run`) or the Telegram bot.
+The schema is created by the migrations when the API starts; add places with Add in the app, with `server/venv/bin/python server/process-one-item.py <url>`, or through the Telegram bot.
 
 ## Deployment (self-host)
 
@@ -90,11 +90,6 @@ All enrichment scripts write directly to Postgres via `server/db_service.py`.
 
 | Command | Description |
 |---------|-------------|
-| `npm run run` | **Full pipeline** — runs all steps below in order |
-| `npm run search` | Search Google for new activity URLs |
-| `npm run merge-serp` | Merge search results into `data/all-urls.json` |
-| `npm run check-alive` | Check URL availability & content types |
-| `npm run analyse-all` | Analyse new URLs with the LLM, save to Postgres |
 | `npm run analyse <url>` | Analyse a single URL |
 | `npm run crawl <url>` | Debug: show raw crawler output |
 | `npm run bot` | Start the Telegram bot |
@@ -104,8 +99,6 @@ All enrichment scripts write directly to Postgres via `server/db_service.py`.
 | Path | Purpose |
 |------|---------|
 | Postgres `places`, `events`, `sources` | Source of truth — see [DATA_FLOW.md](DATA_FLOW.md) for the schema and [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md) for what belongs in it |
-| `data/all-urls.json` | All discovered URLs with status |
-| `data/serp/` | Raw Google search results |
 
 ## Architecture
 
@@ -124,11 +117,11 @@ All enrichment scripts write directly to Postgres via `server/db_service.py`.
                            ▼
                ┌───────────────────────┐
                │      PostgreSQL       │ ◀──── Python enrichment
-               │ places/events/sources │       (serp → crawl → LLM)
+               │ places/events/sources │       (crawl → LLM)
                └───────────────────────┘ ◀──── Telegram bot (bot.py)
 ```
 
-See [DATA_FLOW.md](DATA_FLOW.md) for the full pipeline and schema.
+See [DATA_FLOW.md](DATA_FLOW.md) for the analyser and the schema.
 
 ## Environment Variables
 
