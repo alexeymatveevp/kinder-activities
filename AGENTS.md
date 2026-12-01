@@ -13,6 +13,7 @@ Read this file first. It says where everything is written down and which rules a
 | Setup, environment variables, npm scripts | [README.md](README.md) |
 | The server: where things are, how a version gets deployed, logs, backup and rollback | [deploy/README.md](deploy/README.md) |
 | The server's address, the login, the live URLs | `deploy/SERVER.local.md` (not in git; present on the owner's machine) |
+| How to find events in the sources (the scout skill) | [.claude/skills/scout-events/SKILL.md](.claude/skills/scout-events/SKILL.md) |
 | How time frames were meant to look in the app | [docs/sketches/2026-11-30-time-frames.html](docs/sketches/2026-11-30-time-frames.html) |
 | What each schema change did | the header comment of each file in [db/migrations/](db/migrations/) |
 
@@ -52,11 +53,11 @@ There are no tests for the API, the Python code or the UI. Check those by runnin
 6. **Nothing is deleted.** "Remove" sets `status = 'rejected'` and the row stays, so research never proposes it again. Keep it that way in new code.
 7. **The analyser writes only its own columns** (`ANALYSER_COLUMNS` in `server/db_service.py`). Ratings, notes and `status` belong to the owner.
 8. **"The same URL" is decided by the SQL function `url_key()`**, in both Node and Python. Do not compare URLs as plain strings.
-9. **Only confirmed facts go in.** A date, price or age is stored only when read on the organiser's own page, with the page and the day it was checked. A missing value stays empty. An aggregator's listing is a lead, not a fact.
+9. **Only confirmed facts go in.** A date, price or age is stored only when read on the organiser's own page, with the page and the day it was checked. A missing value stays empty. An aggregator's listing is a lead, not a fact. The one exception is an event added by the scout skill: it is stored as the source lists it, with `checkedAt` left empty to mark it as not confirmed (decided by the owner on 2026-12-01).
 10. **An event's status is computed in the browser** (`src/timeStatus.js`), not stored and not computed by the API, because API responses are cached for up to a day.
 11. **File names must differ by more than letter case.** The owner's Mac ignores case and the server does not. `EventCalendar.jsx` next to `eventCalendar.js` broke the build once.
 12. **The repository is public.** No server addresses, logins, tokens or personal data in committed files. Server specifics go in `deploy/SERVER.local.md`.
-13. **Writes to the live API change the owner's real list.** The API has no login, so nothing stops you. Ask first.
+13. **Writes to the live API change the owner's real list.** The API has no login, so nothing stops you. Ask first. Running the scout skill is the owner asking for events to be added, so its publish step needs no second question.
 
 ## Local development on the owner's Mac
 
@@ -80,4 +81,4 @@ The dev database is `kinder_activities_dev` (`postgresql://localhost:5432/kinder
 - The Telegram bot has not been run since the split into places, events and sources. It compiles; treat it as untested.
 - Events can only be created through the API. The app shows, rates and removes them but has no form to add one.
 - Sources cannot be created directly or linked to a place yet (`sources.placeId` exists, nothing sets it). The same goes for the `watched` flag on places.
-- The research agents described in the criteria (a scout that reads sources, a resolver that removes duplicates) do not exist yet. The old keyword-search pipeline (SerpAPI) was removed, so nothing searches the web for new entries. Events so far were added by hand, following the same steps.
+- The scout is a first version: the `scout-events` skill collects events from the sources and stores the ones suitable for children, marked as new and not confirmed. It applies no taste filter yet. A resolver that removes duplicate places does not exist. The old keyword-search pipeline (SerpAPI) was removed, so nothing searches the web for new sources or places.

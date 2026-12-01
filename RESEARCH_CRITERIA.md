@@ -55,7 +55,9 @@ A page that lists several places yields several place candidates. It is never st
 
 - **Area**: up to about 2 hours' drive from Vaterstetten. Travel is by car.
 - **Distance versus effort**: within about 30 minutes anything worthwhile qualifies. Beyond about 1 hour a place should be worth most of a day, or combine well with something else nearby.
-- **Ages**: the children are currently 1 to 3. Age is **never a reason to exclude** something. Places and events for older children are kept and labelled "for later", because the children will grow into them.
+- **Ages**: the children are currently 1 to 3.
+  - **Places**: age is **never a reason to exclude** a place. A place for older children is kept and labelled "for later", because the children will grow into it.
+  - **Events** (changed 2026-12-01): an event is kept only when at least one of the children is inside its stated age range today. An event from 4, from 6, or for 10 to 14 is left out: by the time the children are old enough, it is over. An event with no stated age, or for all ages, is kept. Examples the owner turned down for this reason: a dusk hike for 10 to 14, a wood workshop from 6, cookie baking from 6, a children's cinema screening from 6.
 - **Language**: listings are mostly German. Russian-language groups and classes are a plus.
 
 ## 4. What to record
@@ -109,7 +111,7 @@ Record these dates whenever the source gives them:
 ## 5. Quality rules
 
 1. **Real**: a place needs an official website or a map listing that confirms it exists. Otherwise it stays a lead.
-2. **Confirmed, with a date**: facts such as hours and prices count only when read on the venue's own page, and carry the date they were checked.
+2. **Confirmed, with a date**: facts such as hours and prices count only when read on the venue's own page, and carry the date they were checked. Events found by the scout are the exception (added 2026-12-01): they are stored as the source lists them, without a checked date, and count as not confirmed until someone reads the organiser's page.
 3. **No guessing**: a missing age, price or date stays empty. It is not filled in from general knowledge without saying so.
 4. **One entry per place**: the same venue found under different names or on different sites is merged.
 5. **Rejected stays rejected**: something the owner removed is remembered and not proposed again.
@@ -197,4 +199,3 @@ Specific guidance per kind of activity, added as the owner gives it.
 
 - Is there a price above which something is not worth proposing?
 - Do weekday-only offers matter, or mainly weekends and holidays?
-- Should events for older children (4+) be shown now, or only places?

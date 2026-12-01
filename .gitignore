@@ -4,6 +4,8 @@ backups/
 deploy/SERVER.local.md
 # Any other notes that stay on the owner's machine
 *.local.md
+# Scout run reports and their working files
+docs/scout/
 server/venv/
 scripts/
 env.example
