@@ -1,91 +1,143 @@
-# Updating the server
+# Server and deployment
 
-How to update the VPS to a new version. The work is done by `deploy/update-vps.sh`; you start it and answer one question. It was first used to move the server to the places / events / sources version (migrations 001 to 003).
+Everything about the machine the app runs on: where things are, how a new version gets there, how to look at it, and how to go back.
 
-Everything below is typed **on the server**, in the folder that holds this project (the one with `node-server/` and `.env`).
+The server's address, the login and the public URLs are **not in this file**, because this repository is public. They are in `deploy/SERVER.local.md`, which is not committed. In the commands below, `$SERVER` stands for the SSH target from that file.
 
-## What you need to do
+## At a glance
 
-### 1. Get the script and look first
+- **Pushing to `main` deploys.** A timer on the server pulls `main` every day at 06:00 (server time, CET), rebuilds and restarts everything. Nothing else is needed for an ordinary change.
+- **To deploy now, or with a database backup**, run `deploy/update-vps.sh` on the server (see below).
+- **The server must stay on `main`** with no local edits. The daily job does `git reset --hard origin/main`, so anything else is wiped at 06:00, and a server left on another branch would be switched back under a possibly migrated database.
+
+## Where things are on the server
+
+| What | Where |
+|---|---|
+| Checkout of this repository | `/root/kinder-activities`, branch `main`, remote `origin` over HTTPS |
+| Settings and secrets | `/root/kinder-activities/.env` (see README.md for the variables) |
+| Built frontend | `/root/kinder-activities/dist` |
+| Pipeline data files | `/root/kinder-activities/data` (not in git) |
+| Database backups made by `update-vps.sh` | `/root/kinder-activities/backups` (not in git) |
+| Database | PostgreSQL 16 on localhost, database `kinder_activities`, user `kinder` (owner of the tables) |
+| Daily update script | `/root/bin/kinder-activities-update.sh` (lives on the server only) |
+| Listen-on-localhost preload | `/root/bin/force-localhost.cjs` |
+| Web server config | `/etc/caddy/Caddyfile` (shared with other apps on the machine) |
+| PWA manifest override | `/srv/kinder-activities-overrides/manifest.webmanifest` |
+| systemd units | `/etc/systemd/system/kinder-activities-*.service` and `.timer` |
+
+The machine runs Ubuntu 24.04 with Node 20, Python 3.12 and Caddy 2.
+
+## Services
+
+| Unit | What it runs | Port |
+|---|---|---|
+| `kinder-activities-api.service` | `node -r /root/bin/force-localhost.cjs node-server/server.js`. Applies pending database migrations, then serves the API | 127.0.0.1:3002 |
+| `kinder-activities-web.service` | `serve -s dist`: the built frontend as static files | 127.0.0.1:8081 |
+| `kinder-activities-bot.service` | `server/venv/bin/python server/bot.py`: the Telegram bot | none |
+| `kinder-activities-update.timer` | Starts `kinder-activities-update.service` daily at 06:00 | |
+
+Nothing listens on a public interface directly. Caddy terminates HTTPS and forwards:
+
+- `/kinder-activities/api/*` to the API, with the `/kinder-activities` prefix removed;
+- `/kinder-activities/*` to the static file server, prefix removed;
+- the PWA manifest from the override directory, so its paths carry the `/kinder-activities/` prefix.
+
+The app is built for that sub-path through `VITE_BASE_PATH=kinder-activities` in `.env`.
+
+## How a new version gets there
+
+### Automatically, every morning
+
+`/root/bin/kinder-activities-update.sh` runs at 06:00:
+
+1. `git fetch`, then `git reset --hard` to `origin/main` if it moved.
+2. `npm ci` in the root and in `node-server/`, then `npm run build`.
+3. `pip install -r server/requirements.txt` into `server/venv`.
+4. Regenerates the manifest override from `dist/manifest.webmanifest`.
+5. Restarts the API, the static server and the bot. The API applies any new file in `db/migrations` as it starts.
+
+It runs even when nothing changed. It takes **no database backup**. So a change that includes a migration should not be left to the timer: deploy it by hand with the script below, which backs up first.
+
+### By hand, with a backup
+
+`deploy/update-vps.sh` does the same and adds a backup, a confirmation, a check of the result and a way back. Run a copy from outside the checkout, because the update replaces the files in it:
 
 ```bash
-git fetch origin
+ssh $SERVER
 ```
 
 ```bash
-git show origin/main:deploy/update-vps.sh > /tmp/update-vps.sh
+cd /root/kinder-activities && git fetch origin && git show origin/main:deploy/update-vps.sh > /tmp/update-vps.sh
 ```
 
 ```bash
 bash /tmp/update-vps.sh --check
 ```
 
-`--check` changes nothing. It prints:
-
-- the database it will work on and how many rows it has,
-- how it found the API and the Telegram bot (systemd service, pm2 process, or "running some other way"),
-- the rows that will move to the new **Sources** list, and the rows that are **map-only places**.
-
-Read those two lists. If a row is in the wrong list, stop and say so; nothing has been changed yet.
-
-The script is copied to `/tmp` on purpose: the update switches the code in this folder, and a script must not be replaced while it runs.
-
-### 2. Run the update
-
 ```bash
 bash /tmp/update-vps.sh main
 ```
 
-It makes a database backup into `backups/`, then asks you to type `yes`. After that it stops the bot and the API, switches the code, builds, migrates the database, starts everything again and compares the row counts. The app is down for a minute or two.
+- `--check` changes nothing. It prints the database it will use, the row counts, the migrations applied and how it found the services.
+- The update makes a `pg_dump` of this app's tables into `backups/`, asks for `yes`, stops the bot and the API, switches the code, builds, migrates, starts everything and compares row counts. The app is down for a minute or two.
+- From another machine, without an interactive shell: `ssh $SERVER 'cd /root/kinder-activities && git fetch -q origin && git show origin/main:deploy/update-vps.sh > /tmp/update-vps.sh && echo yes | bash /tmp/update-vps.sh main'`.
 
-If the API or the bot is not a systemd service or a pm2 process, the script pauses and asks you to stop and start it by hand. To avoid that, tell it the commands:
+After a deploy, reload the app once in the browser. It is a PWA and may show the cached previous version on the first open.
 
-```bash
-API_STOP='…' API_START='…' BOT_STOP='…' BOT_START='…' bash /tmp/update-vps.sh main
-```
+## Going back
 
-### 3. Look at the app
-
-Open the app and reload it once. Check that:
-
-- the list shows your places with their ratings and notes,
-- **Sources** in the sidebar lists the calendars and blogs,
-- the map shows the same pins as before.
-
-## What changes for you in the app
-
-- **Remove** no longer deletes. Removed entries are in **Removed** in the sidebar and can be restored.
-- **Sources** replaces the two "Aggregator" and "Article" buttons. In a row's ⋮ menu, "Move to sources" replaces "Mark as aggregator / article".
-- A place added from a Google Maps link alone has no website link; clicking the row opens its details.
-- Events are stored (`/api/events`) but not shown in the app yet.
-
-## If something goes wrong
-
-The script stops at the first error and prints what to do. The way back is always the same, because the backup was taken before anything changed. With the API and the bot stopped:
+With the API and the bot stopped (`systemctl stop kinder-activities-api kinder-activities-bot`):
 
 ```bash
 bash /tmp/update-vps.sh --restore backups/kinder-YYYYMMDD-HHMMSS.dump
 ```
 
 ```bash
-git checkout main && npm run build
+git checkout <the commit that was running> && npm run build
 ```
 
-Then start the API and the bot the way you normally do.
+Then start the services again.
 
-- The restore asks you to type `yes`. It removes this app's tables in whatever state they are and loads them from the backup. Nothing else in the database is touched.
-- Anything you changed in the app after the backup is lost.
-- After a restore you can run the update again later; it starts from the beginning.
+- The restore removes this app's tables in whatever state they are and loads them from the backup. Nothing else in the database is touched. Everything changed in the app since the backup is lost.
+- **`main` on GitHub has to go back too** (revert the commits and push), or the 06:00 job will bring the new code back onto the restored database.
+- To undo only the split into `places` and `sources` while keeping later edits, there is `db/migrations/002_places_and_sources_down.sql`; read its header first.
 
-## Status
-
-The update described above was carried out on 2026-11-30. The branch has since been merged, so `main` is the version running on the server, and future updates use `main`:
+## Looking at the running system
 
 ```bash
-bash /tmp/update-vps.sh main
+systemctl status kinder-activities-api kinder-activities-web kinder-activities-bot
 ```
 
-## Still open
+```bash
+journalctl -u kinder-activities-api -n 50 --no-pager
+```
 
-- The API has no login. Anyone with the link can edit or remove entries.
-- The search key in `server/serp.py` is in the repository.
+```bash
+journalctl -u kinder-activities-update --since "2 days ago" --no-pager | grep -E "starting update|update complete|rror"
+```
+
+```bash
+systemctl list-timers kinder-activities-update.timer
+```
+
+The database, from the checkout:
+
+```bash
+psql "$(grep -E '^DATABASE_URL=' .env | cut -d= -f2-)" -c 'select count(*) from places'
+```
+
+There is also a web UI for the database (pgweb) behind a password; its address is in `deploy/SERVER.local.md`.
+
+## Things that look odd but are known
+
+- **The Caddyfile still has rewrites from `/.netlify/functions/...` to `/api/activities...`.** They date from when the app ran on Netlify. Those API routes no longer exist; the rewrites are dead and can be removed.
+- **`.env` on the server has `KINDER_DB_PATH` and `KINDER_SQLITE_PATH`.** They are left over from the SQLite version; nothing reads them.
+- **The daily script creates `data/data.json` if it is missing.** Nothing reads that file any more.
+- **`npm ci` on the server reports vulnerable packages.** They are in the build tooling; nobody has reviewed them.
+
+## Open issues
+
+- The API has no login. Anyone who knows the address can read, edit and remove entries, and trigger analyser runs that cost money.
+- The SerpAPI key is written in `server/serp.py`, in a public repository.
+- The daily job takes no backup before it applies migrations.

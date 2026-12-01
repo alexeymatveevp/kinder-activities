@@ -1,5 +1,7 @@
 data/
 backups/
+# Server address and login. The repository is public; see deploy/README.md.
+deploy/SERVER.local.md
 server/venv/
 scripts/
 env.example

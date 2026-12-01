@@ -4,6 +4,8 @@ A tool to discover and catalogue kid-friendly activities in Munich and Bavaria. 
 
 Self-hosted: a React frontend served by any static-file host, a small Express API (Node), and a **PostgreSQL** database.
 
+Agents and new contributors: start with [AGENTS.md](AGENTS.md). The running server and how to deploy to it are described in [deploy/README.md](deploy/README.md).
+
 ## Quick Start
 
 ### 1. Install dependencies
@@ -56,7 +58,7 @@ The schema is created by the migrations when the API starts; populate the DB via
 
 ## Deployment (self-host)
 
-A minimal deployment on any Linux VPS:
+The owner's server is already set up; see [deploy/README.md](deploy/README.md) for how it is laid out and how to update it. For a new machine, a minimal deployment on any Linux VPS:
 
 1. Copy the repo to the server (git clone or rsync).
 2. `npm install` at the root and in `node-server/`.

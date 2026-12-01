@@ -123,10 +123,19 @@ APPLIED_SQL="select coalesce(string_agg(\"version\", ', ' order by \"version\"),
 [ "$HAS_MIGRATIONS" = "t" ] && info "migrations: $(sql "$APPLIED_SQL")"
 
 # How are the API and the bot run?
+# Finds the systemd service whose definition contains the given text AND
+# names this checkout. Other apps on the same server run similar commands
+# (another bot.py, another "serve -s dist"), and those must not be touched.
 find_systemd_unit() {
   command -v systemctl >/dev/null || return 0
+  local here definition
+  here="$(pwd)"
   systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk '{print $1}' | while read -r unit; do
-    if systemctl cat "$unit" 2>/dev/null | grep -q "$1"; then echo "$unit"; break; fi
+    definition="$(systemctl cat "$unit" 2>/dev/null || true)"
+    if printf '%s' "$definition" | grep -q "$1" && printf '%s' "$definition" | grep -q "$here"; then
+      echo "$unit"
+      break
+    fi
   done
 }
 find_pm2_name() {
@@ -258,6 +267,21 @@ say "6. Install and build"
 npm ci --no-audit --no-fund
 (cd node-server && npm ci --no-audit --no-fund)
 npm run build
+server/venv/bin/pip install -q -r server/requirements.txt
+
+# The server's own daily job (see deploy/README.md) also does the two steps
+# below; they are repeated here so a manual update leaves the same result.
+#
+# 1. The web server serves the PWA manifest from an override directory, with
+#    its paths rewritten to the sub-path the app is served under.
+OVERRIDES="${MANIFEST_OVERRIDES_DIR:-/srv/kinder-activities-overrides}"
+BASE_PATH="$(grep -E '^VITE_BASE_PATH=' .env | tail -1 | cut -d= -f2- | tr -d '"'"'"' /')"
+if [ -d "$OVERRIDES" ] && [ -n "$BASE_PATH" ] && command -v jq >/dev/null; then
+  jq --arg base "/$BASE_PATH/" \
+    '.start_url = $base | .scope = $base | .icons |= map(.src |= sub("^/"; $base))' \
+    dist/manifest.webmanifest > "$OVERRIDES/manifest.webmanifest"
+  info "manifest override written to $OVERRIDES"
+fi
 
 # ---------------------------------------------------------------------------
 say "7. Migrate the database"
@@ -272,6 +296,12 @@ for _ in $(seq 1 20); do
 done
 curl -fsS -o /dev/null --max-time 5 "http://localhost:$API_PORT/api/places" || fail "The API did not come up on port $API_PORT. Check its log."
 run_or_ask "$BOT_START" "start the Telegram bot"
+# 2. The static file server for dist/ is restarted so it picks up the build.
+WEB_UNIT="$(find_systemd_unit "serve -s dist")"
+if [ -n "$WEB_UNIT" ]; then
+  info "\$ systemctl restart $WEB_UNIT"
+  systemctl restart "$WEB_UNIT"
+fi
 trap - ERR
 
 # ---------------------------------------------------------------------------
