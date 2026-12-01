@@ -8,6 +8,8 @@ deploy/SERVER.local.md
 docs/scout/
 server/venv/
 scripts/
+# ...but a skill's own scripts belong to the skill.
+!.claude/skills/*/scripts/
 env.example
 
 # Python bytecode / build artifacts
