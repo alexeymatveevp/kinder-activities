@@ -110,6 +110,10 @@ export const api = {
   rejectEvent: async (id) =>
     (await request(`/events/${id}`, { method: 'DELETE', fallbackError: 'Failed to remove event' })).event,
 
+  // Removes the event and records that the owner is not interested in it.
+  markEventNotInterested: async (id) =>
+    (await request(`/events/${id}/not-interested`, { method: 'POST', fallbackError: 'Failed to mark the event as not interesting' })).event,
+
   restoreEvent: async (id) =>
     (await request(`/events/${id}/restore`, { method: 'POST', fallbackError: 'Failed to restore event' })).event,
 

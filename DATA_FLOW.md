@@ -66,6 +66,8 @@ The Python services never create or alter tables. `server/db_service.py` checks 
 | `004_links_down.sql` | Rollback of 004, run by hand: links go back to `sources` |
 | `005_event_seen.sql` | Adds `events.seenAt`; every event already stored counts as seen |
 | `006_event_sources.sql` | Replaces `events.sourceUrl` with the list `sourceUrls` |
+| `007_place_visited.sql` | Adds `places.visited` |
+| `008_event_not_interested.sql` | Adds `events.notInterested` |
 
 Identifiers are camelCase and double-quoted everywhere, matching the JSON served to the frontend.
 
@@ -80,7 +82,7 @@ Identifiers are camelCase and double-quoted everywhere, matching the JSON served
 | `drivingMinutes`, `transitMinutes`, `distanceKm` | From `distance_from_home.py` |
 | `ageMin`, `ageNote` | Minimum age when the site states one, and its wording |
 | `indoorOutdoor`, `bookingNote`, `watched`, `checkedAt` | Reserved for research; see RESEARCH_CRITERIA.md |
-| `userRating`, `userComment` | Owned by the user; the analyser never writes them |
+| `userRating`, `userComment`, `visited` | Owned by the user; the analyser never writes them. `visited` hides a place from the Places list unless the Visited filter is on |
 | `status`, `rejectedAt` | `rejected` means the user removed it; the row stays so research skips it |
 | `alive`, `createdAt`, `lastUpdated` | Housekeeping |
 
@@ -100,10 +102,22 @@ An event may belong to a place (`placeId`) or stand alone. A place's season, suc
 | `prepareFrom`, `prepareNote` | When to act ahead: booking opens, registration deadline |
 | `ageMin`, `ageNote`, `price`, `bookingNote`, `checkedAt` | As for places. An event added by the scout has no `checkedAt`: its facts come from a source's listing and are not confirmed |
 | `sourceUrls` | Every source page the event was found on, the most detailed first. The app lists them under the event as "Found on" links |
+| `notInterested` | The owner removed the event with the "Not interested" button: it is also `rejected`, and the flag records why. It is kept to learn the owner's taste for events. Restoring the event clears it |
 | `seenAt` | The day the owner first opened the event. Empty means **new**: the app marks it and offers a "New" filter. Opening the event's link, or clicking the mark, sets it |
 | `userRating`, `userComment`, `status`, `rejectedAt`, `createdAt`, `lastUpdated` | As for places |
 
 The status of an event (starts in N days, on now, ends in N days, closed until a date, booking opens) is **not stored**. It is computed in the browser by `src/timeStatus.js`, because the app caches API responses for up to a day. `npm test` runs its unit tests.
+
+### Housekeeping of past events (`jobs/`)
+
+`jobs/` holds the jobs that run inside the API process; `jobs/index.js` lists them. Each runs once about 30 seconds after the API starts and then every 24 hours. The server restarts the API every morning at 06:00, so each job runs at least daily without any setup on the server. `KINDER_JOBS=off` in the environment runs none.
+
+The one job so far, `jobs/housekeeping.js`, **deletes events that ended more than 14 days ago**. It keeps, for good, any event that is marked `notInterested`, has a star rating or has a note. The decision is made by `jobs/pastEvents.js`, which asks `src/timeStatus.js` whether the event is over, so it can only touch events the app has stopped listing. Seasons that repeat every year and events without an end date never end.
+
+- `npm run housekeeping` lists what it would delete. `npm run housekeeping -- --apply` deletes it.
+- Every deleted event is logged with its id, title and dates (`journalctl -u kinder-activities-api | grep housekeeping`).
+- A run that would delete more than 100 events deletes nothing and logs why.
+- Nothing refers to an event by foreign key, so a deleted row leaves nothing dangling. Removing an event in the app is still `status = 'rejected'`; only this job deletes rows.
 
 ### `sources`
 
@@ -154,6 +168,7 @@ All routes are under `/api`. Rows are addressed by numeric `id`.
 | `GET /events?status=…&placeId=…` | List events; active listings hide events of removed places |
 | `POST /events`, `PATCH /events/:id` | Create and change events; cross-field rules are validated |
 | `DELETE /events/:id`, `POST /events/:id/restore` | Remove and restore |
+| `POST /events/:id/not-interested` | Remove the event and set `notInterested` |
 | `POST /events/:id/seen` | The owner opened the event; it stops being new |
 
 The API has no authentication.
@@ -232,7 +247,10 @@ bot.py (Telegram bot)
 
 node-server/server.js (Express API, :3002)
 ├── node-server/migrate.js (applies db/migrations before listening)
-└── node-server/db.js (PostgreSQL — pg)
+├── node-server/db.js (PostgreSQL — pg)
+└── jobs/index.js (scheduled jobs)
+    └── jobs/housekeeping.js (deletes past events)
+        └── jobs/pastEvents.js (the rule; uses src/timeStatus.js; tested by jobs/pastEvents.test.js)
 
 src/App.jsx (React)
 ├── src/api.js (all fetch calls)
@@ -251,3 +269,4 @@ src/App.jsx (React)
 | `OPENAI_API_KEY` | `llm_service.py` | LLM analysis |
 | `TELEGRAM_BOT_TOKEN` | `bot.py` | Telegram bot (optional) |
 | `VITE_BASE_PATH` | Vite build | Sub-path the frontend is served under |
+| `KINDER_JOBS` | Node API | Set to `off` to run no scheduled jobs (see `jobs/`) |

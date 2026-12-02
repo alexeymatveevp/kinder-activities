@@ -895,6 +895,25 @@ a.event-calendar__popup-title:hover {
   flex: 0 0 auto;
 }
 
+/* The buttons at the end of an event row: Not interested and Remove. */
+.activity-list-item__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+/* Marks a place the owner has been to; shown when the Visited filter is on. */
+.activity-list-item__visited {
+  flex: 0 0 auto;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #e6f6ec;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #2d7a4b;
+}
+
 .activity-list-item__note {
   flex: 1 1 0;
   min-width: 0;

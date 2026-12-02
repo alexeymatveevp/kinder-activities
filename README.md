@@ -33,6 +33,7 @@ cp env.example .env
 | `OPENAI_API_KEY` | Required for LLM analysis (`analyse`, `bot`, Add and Reanalyse in the app) |
 | `TELEGRAM_BOT_TOKEN` | Required for `npm run bot` |
 | `VITE_BASE_PATH` | Optional sub-path the frontend is served under (e.g. `kinder-activities`) |
+| `KINDER_JOBS` | Set to `off` to stop the API from running its scheduled jobs (`jobs/`) |
 
 Spin up a local Postgres (e.g. `brew install postgresql@16 && brew services start postgresql@16`), then:
 

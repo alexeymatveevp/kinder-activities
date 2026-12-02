@@ -24,6 +24,7 @@ Read this file first. It says where everything is written down and which rules a
 | `src/` | React frontend. `App.jsx` is the app, `api.js` holds every call to the backend, `EventCalendar.jsx` the calendar, `MapScreen.jsx` the map. `timeStatus.js` and `calendarDates.js` are pure date logic with tests next to them |
 | `node-server/` | Express API. `server.js` has the routes, `db.js` the SQL, `migrate.js` applies `db/migrations` |
 | `db/migrations/` | The database schema, as numbered SQL files |
+| `jobs/` | Jobs that run inside the API process, on a schedule. `index.js` lists them; so far `housekeeping.js` deletes past events. Add new jobs here |
 | `server/` | Python: `analyser.py`, `crawler.py`, `llm_service.py` (extract facts from a website), `process-one-item.py` (run by the API for Add and Reanalyse), `bot.py` (Telegram), `db_service.py` and `data_service.py` (storage) |
 | `deploy/` | `update-vps.sh` and the server guide |
 | `.claude/launch.json` | Starts the API against the local dev database, and the web dev server |
@@ -35,10 +36,11 @@ GitHub: `alexeymatveevp/kinder-activities`. The repository is **public**. The br
 | Command | What it does |
 |---|---|
 | `npm run dev:all` | API on :3002 and the web dev server on :5174 |
-| `npm test` | Unit tests (`node --test`) for the date logic |
+| `npm test` | Unit tests (`node --test`) for the date logic and the housekeeping rule |
 | `npm run lint` | ESLint |
 | `npm run build` | Production build into `dist/` |
 | `npm run migrate` | Apply pending database migrations |
+| `npm run housekeeping` | List the past events the housekeeping job would delete; add `-- --apply` to delete them |
 | `server/venv/bin/python server/process-one-item.py <url>` | Analyse one website and store it as a place |
 
 There are no tests for the API, the Python code or the UI. Check those by running them.
@@ -50,7 +52,7 @@ There are no tests for the API, the Python code or the UI. Check those by runnin
 3. **Schema changes are migration files only.** Add `db/migrations/NNN_name.sql`. The API applies it at start. The Python code never creates or alters tables; it checks `REQUIRED_SCHEMA_VERSION` in `server/db_service.py`, so raise that when Python needs a newer schema.
 4. **A change with a migration is deployed by hand** with `deploy/update-vps.sh`, which backs up first. The morning job takes no backup.
 5. **Rows are addressed by `id`, never by URL.** A place may have no URL at all (it then has a Google Maps link).
-6. **Nothing is deleted.** "Remove" sets `status = 'rejected'` and the row stays, so research never proposes it again. Keep it that way in new code.
+6. **Nothing is deleted.** "Remove" sets `status = 'rejected'` and the row stays, so research never proposes it again. Keep it that way in new code. The one exception is the housekeeping job in `jobs/`, which deletes events that ended more than 14 days ago, unless they are marked not interested or carry a rating or a note.
 7. **The analyser writes only its own columns** (`ANALYSER_COLUMNS` in `server/db_service.py`). Ratings, notes and `status` belong to the owner.
 8. **"The same URL" is decided by the SQL function `url_key()`**, in both Node and Python. Do not compare URLs as plain strings.
 9. **Only confirmed facts go in.** A date, price or age is stored only when read on the organiser's own page, with the page and the day it was checked. A missing value stays empty. An aggregator's listing is a lead, not a fact. The one exception is an event added by the scout skill: it is stored as the source lists it, with `checkedAt` left empty to mark it as not confirmed (decided by the owner on 2026-12-01).

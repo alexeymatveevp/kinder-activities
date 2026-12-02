@@ -35,9 +35,11 @@ import {
   insertEvent,
   updateEvent,
   setEventStatus,
+  setEventNotInterested,
   markEventSeen,
 } from './db.js';
 import { runMigrations } from './migrate.js';
+import { startJobs } from '../jobs/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -158,6 +160,10 @@ function cleanPatch(body) {
   if ('userComment' in body) {
     const comment = typeof body.userComment === 'string' ? body.userComment.trim() : '';
     patch.userComment = comment || null;
+  }
+  if ('visited' in body) {
+    if (typeof body.visited !== 'boolean') throw new HttpError(400, 'Visited must be true or false');
+    patch.visited = body.visited;
   }
   if ('googleMapsLink' in body) {
     // Empty / null clears the link; otherwise it must be a Google Maps URL.
@@ -696,6 +702,14 @@ app.delete('/api/events/:id', route('remove event', async (req, res) => {
   res.json({ success: true, event });
 }));
 
+// Removes the event like DELETE does, and records that the owner is not
+// interested in it. Restoring it clears the flag.
+app.post('/api/events/:id/not-interested', route('mark event as not interesting', async (req, res) => {
+  const event = await setEventNotInterested(parseId(req.params.id));
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
+}));
+
 app.post('/api/events/:id/restore', route('restore event', async (req, res) => {
   const event = await setEventStatus(parseId(req.params.id), 'active');
   if (!event) throw new HttpError(404, 'Event not found');
@@ -714,3 +728,5 @@ try {
 app.listen(PORT, () => {
   console.log(`API server running at http://localhost:${PORT}`);
 });
+
+startJobs();

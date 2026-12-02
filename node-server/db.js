@@ -41,6 +41,7 @@ const PATCHABLE = {
   shortName: (v) => v,
   userComment: (v) => v,
   googleMapsLink: (v) => v,
+  visited: (v) => v === true,
 };
 
 // Calendar date in the owner's time zone, so "today" doesn't flip at 01:00.
@@ -72,6 +73,7 @@ function rowToPlace(row) {
     if (row[field] != null) place[field] = row[field];
   }
   if (row.watched === true) place.watched = true;
+  if (row.visited === true) place.visited = true;
   if (row.services) {
     try {
       place.services = JSON.parse(row.services);
@@ -439,6 +441,7 @@ function rowToEvent(row) {
     if (row[field] != null) event[field] = row[field];
   }
   if (row.dates && row.dates.length) event.dates = row.dates;
+  if (row.notInterested === true) event.notInterested = true;
   // Every source page the event was found on, the most detailed first.
   if (row.sourceUrls && row.sourceUrls.length) event.sourceUrls = row.sourceUrls;
   return event;
@@ -465,6 +468,21 @@ export async function listEvents({ status = 'active', placeId = null } = {}) {
     params,
   );
   return rows.map(rowToEvent).filter(Boolean);
+}
+
+// Every event, whatever its status and whether or not its place was removed.
+// For housekeeping, which has to see what the app's lists hide.
+export async function listAllEvents() {
+  const { rows } = await pool.query(`${EVENT_SELECT} ORDER BY e."id"`);
+  return rows.map(rowToEvent).filter(Boolean);
+}
+
+// Deletes events for good. Only housekeeping calls this: everywhere else an
+// event is removed by rejecting it.
+export async function deleteEventsByIds(ids) {
+  if (ids.length === 0) return 0;
+  const { rowCount } = await pool.query('DELETE FROM events WHERE "id" = ANY($1::int[])', [ids]);
+  return rowCount;
 }
 
 export async function getEventById(id) {
@@ -521,10 +539,25 @@ export async function updateEvent(id, patch) {
   return rowCount ? getEventById(id) : null;
 }
 
+// Removing keeps the event on record; restoring it also clears "not
+// interested", because the owner has changed their mind.
 export async function setEventStatus(id, status) {
   const { rowCount } = await pool.query(
-    'UPDATE events SET "status" = $1, "rejectedAt" = $2 WHERE "id" = $3',
+    `UPDATE events
+        SET "status" = $1,
+            "rejectedAt" = $2,
+            "notInterested" = CASE WHEN $1::text = 'active' THEN FALSE ELSE "notInterested" END
+      WHERE "id" = $3`,
     [status, status === 'rejected' ? todayISO() : null, id],
+  );
+  return rowCount ? getEventById(id) : null;
+}
+
+// Removes the event and records that the owner is not interested in it.
+export async function setEventNotInterested(id) {
+  const { rowCount } = await pool.query(
+    'UPDATE events SET "status" = \'rejected\', "rejectedAt" = $1, "notInterested" = TRUE WHERE "id" = $2',
+    [todayISO(), id],
   );
   return rowCount ? getEventById(id) : null;
 }

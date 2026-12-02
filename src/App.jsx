@@ -3,6 +3,9 @@ import MapScreen from './MapScreen'
 import EventCalendar from './EventCalendar.jsx'
 import { api } from './api'
 import { timeStatus, todayInBerlin, formatDay, formatMonth } from './timeStatus'
+import {
+  DEFAULT_PLACE_FILTER, NEAR_MINUTES, passesPlaceFilter, placeFilterCounts,
+} from './placeFilters'
 import './App.css'
 
 const CATEGORY_LABELS = {
@@ -43,6 +46,13 @@ const WHEN_FILTERS = [
     hint: 'Seasons that are closed now and open more than 30 days from now',
     test: (s, event) => event.kind === 'season' && s.phase === 'upcoming' && !s.startingSoon,
   },
+]
+
+// The choices on top of the Places list; one is selected (see placeFilters.js).
+const PLACE_FILTER_BUTTONS = [
+  { id: 'near', label: `🚗 Up to ${NEAR_MINUTES} min`, hint: `Places within ${NEAR_MINUTES} minutes by car, or with no drive time known` },
+  { id: 'distant', label: `🧭 Distant (over ${NEAR_MINUTES} min)`, hint: `Places more than ${NEAR_MINUTES} minutes away by car` },
+  { id: 'visited', label: '✅ Visited', hint: 'Places you marked as already visited' },
 ]
 
 const STAR_FILTERS = [
@@ -181,7 +191,7 @@ function CategorySelect({ category, allCategories, onChange }) {
   )
 }
 
-function ActivityMenu({ activity, onDelete, onMoveToSources, onMoveToLinks, onOpenNote, onOpenName, onOpenDetails }) {
+function ActivityMenu({ activity, onDelete, onToggleVisited, onMoveToSources, onMoveToLinks, onOpenNote, onOpenName, onOpenDetails }) {
   const [isOpen, setIsOpen] = useState(false)
   const menuRef = useRef(null)
   const hasNote = !!(activity.userComment && activity.userComment.trim())
@@ -226,6 +236,17 @@ function ActivityMenu({ activity, onDelete, onMoveToSources, onMoveToLinks, onOp
           </button>
           <button type="button" className="activity-menu__item" role="menuitem" onClick={() => { close(); onOpenDetails() }}>
             🔎 Show details
+          </button>
+          <button
+            type="button"
+            className="activity-menu__item"
+            role="menuitem"
+            title={activity.visited
+              ? 'Show this place in the list again'
+              : 'Hide this place from the list, unless the Visited filter is on'}
+            onClick={() => { close(); onToggleVisited() }}
+          >
+            {activity.visited ? '↩️ Not visited yet' : '✅ Mark as visited'}
           </button>
           <div className="activity-menu__sep" />
           {hasNote ? (
@@ -923,7 +944,7 @@ function DetailsModal({ activity, onClose, onSaveMapsLink, onReanalyse }) {
   )
 }
 
-function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, onMoveToSources, onMoveToLinks, onOpenNote, onOpenName, onOpenDetails, allCategories }) {
+function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, onVisitedChange, onMoveToSources, onMoveToLinks, onOpenNote, onOpenName, onOpenDetails, allCategories }) {
   const handleRemove = () => {
     onRemove(activity.id)
   }
@@ -999,6 +1020,10 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
         />
       </div>
 
+      {activity.visited && (
+        <span className="activity-list-item__visited" title="You have been here">✅ Visited</span>
+      )}
+
       {hasNote && (
         <button
           type="button"
@@ -1014,6 +1039,7 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
       <ActivityMenu
         activity={activity}
         onDelete={handleRemove}
+        onToggleVisited={() => onVisitedChange(activity.id, !activity.visited)}
         onMoveToSources={() => onMoveToSources(activity.id)}
         onMoveToLinks={() => onMoveToLinks(activity.id)}
         onOpenNote={() => onOpenNote(activity)}
@@ -1035,6 +1061,11 @@ function RejectedCard({ item, kind, onRestore }) {
       </div>
       {kind !== 'place' && (
         <span className="activity-list-item__tag">{REMOVED_TAGS[kind]}</span>
+      )}
+      {kind === 'event' && item.notInterested && (
+        <span className="activity-list-item__tag" title="You removed it because it is not your kind of thing">
+          👎 Not interested
+        </span>
       )}
       {link && (
         <a
@@ -1152,8 +1183,7 @@ function hostLabel(url) {
 }
 
 // An event or a season: when it is, where, and where it stands today.
-function EventCard({ event, status, today, onRatingChange, onOpenNote, onRemove, onSeen }) {
-  const hasNote = !!(event.userComment && event.userComment.trim())
+function EventCard({ event, status, today, onRemove, onNotInterested, onSeen }) {
   // New until the owner opens its link (or clicks the mark itself).
   const isNew = !event.seenAt
   const markSeen = () => { if (isNew) onSeen(event.id) }
@@ -1224,26 +1254,24 @@ function EventCard({ event, status, today, onRatingChange, onOpenNote, onRemove,
         <span className="time-status time-status--prepare">{status.prepare.label}</span>
       )}
 
-      <StarRating rating={event.userRating} onRate={(rating) => onRatingChange(event.id, rating)} />
-
-      <button
-        type="button"
-        className="activity-list-item__note"
-        onClick={() => onOpenNote(event)}
-        title={hasNote ? 'Click to edit note' : 'Add a note'}
-      >
-        <span className="activity-list-item__note-icon" aria-hidden="true">📝</span>
-        <span className="activity-list-item__note-text">{hasNote ? event.userComment : 'Add note'}</span>
-      </button>
-
-      <button
-        type="button"
-        className="activity-list-item__restore"
-        onClick={() => onRemove(event.id)}
-        title="Remove this event"
-      >
-        🗑️ Remove
-      </button>
+      <div className="activity-list-item__actions">
+        <button
+          type="button"
+          className="activity-list-item__restore"
+          onClick={() => onNotInterested(event.id)}
+          title="Remove this event and remember that it is not your kind of thing"
+        >
+          👎 Not interested
+        </button>
+        <button
+          type="button"
+          className="activity-list-item__restore"
+          onClick={() => onRemove(event.id)}
+          title="Remove this event"
+        >
+          🗑️ Remove
+        </button>
+      </div>
     </article>
   )
 }
@@ -1253,8 +1281,7 @@ function matchesEventSearch(event, query) {
     event.title?.toLowerCase().includes(query) ||
     event.description?.toLowerCase().includes(query) ||
     event.placeName?.toLowerCase().includes(query) ||
-    event.locationText?.toLowerCase().includes(query) ||
-    event.userComment?.toLowerCase().includes(query)
+    event.locationText?.toLowerCase().includes(query)
   )
 }
 
@@ -1317,7 +1344,6 @@ function App() {
   // Events (one-time events and seasons) and the removed ones.
   const [events, setEvents] = useState([])
   const [rejectedEvents, setRejectedEvents] = useState([])
-  const [eventNoteId, setEventNoteId] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
   // Which list is shown: 'places' | 'events' | 'sources' | 'links' | 'rejected'.
@@ -1326,6 +1352,8 @@ function App() {
   const [starFilter, setStarFilter] = useState('all')
   // One of WHEN_FILTERS, applied to the list on the Events page.
   const [whenFilter, setWhenFilter] = useState('all')
+  // The choice on top of the Places list: 'near' | 'distant' | 'visited'.
+  const [placeFilter, setPlaceFilter] = useState(DEFAULT_PLACE_FILTER)
   const [searchQuery, setSearchQuery] = useState('')
   const [noteModalId, setNoteModalId] = useState(null)
   const [nameModalId, setNameModalId] = useState(null)
@@ -1519,11 +1547,20 @@ function App() {
   }, [starFilter])
 
   // Places, most recently touched first. lastUpdated is an ISO date string
-  // (YYYY-MM-DD), so comparing as text is comparing as dates.
+  // (YYYY-MM-DD), so comparing as text is comparing as dates. The near /
+  // distant / visited choice narrows the list, but a search looks through
+  // every place, so it is not narrowed by it.
   const filteredActivities = useMemo(() => {
-    const result = activities.filter(a => passesStar(a) && (!query || matchesSearch(a, query)))
+    const result = activities.filter(a => passesStar(a) && (query
+      ? matchesSearch(a, query)
+      : passesPlaceFilter(a, placeFilter)))
     return result.sort((a, b) => (b.lastUpdated || '').localeCompare(a.lastUpdated || ''))
-  }, [activities, passesStar, query])
+  }, [activities, passesStar, query, placeFilter])
+
+  const placeCounts = useMemo(
+    () => placeFilterCounts(activities.filter(passesStar)),
+    [activities, passesStar]
+  )
 
   // Events with where they stand today. Ended ones drop out of the list (a
   // yearly season never ends: it rolls forward). On now comes first, then
@@ -1535,8 +1572,7 @@ function App() {
       .filter(({ status }) => status.phase !== 'ended')
   ), [events, today])
   const filteredEvents = useMemo(() => {
-    const result = liveEvents.filter(({ event }) =>
-      passesStar(event) && (!query || matchesEventSearch(event, query)))
+    const result = liveEvents.filter(({ event }) => !query || matchesEventSearch(event, query))
     const rank = (status) => (status.phase === 'open' ? 0 : 1)
     return result.sort((a, b) =>
       rank(a.status) - rank(b.status) ||
@@ -1544,7 +1580,7 @@ function App() {
         ? (a.status.end || '9999').localeCompare(b.status.end || '9999')
         : (a.status.start || '').localeCompare(b.status.start || ''))
     )
-  }, [liveEvents, passesStar, query])
+  }, [liveEvents, query])
 
   // The Events page narrows its list further by time ("Ending soon", ...).
   // The calendar above it is not narrowed this way: it is a time view itself.
@@ -1559,10 +1595,10 @@ function App() {
   ])), [filteredEvents])
 
   // What the calendar marks: every event, including ones already over this
-  // month, narrowed by the search and the star filter.
+  // month, narrowed by the search.
   const calendarEvents = useMemo(
-    () => events.filter(e => passesStar(e) && (!query || matchesEventSearch(e, query))),
-    [events, passesStar, query]
+    () => events.filter(e => !query || matchesEventSearch(e, query)),
+    [events, query]
   )
 
   // Sources, best rated first.
@@ -1665,6 +1701,15 @@ function App() {
       alert('Failed to restore activity. Please try again.')
     }
   }, [])
+
+  const handleVisitedChange = useCallback(async (id, visited) => {
+    try {
+      replacePlace(await api.updatePlace(id, { visited }, 'Failed to update visited'))
+    } catch (error) {
+      console.error('Error updating visited:', error)
+      alert('Failed to update visited. Please try again.')
+    }
+  }, [replacePlace])
 
   const handleCategoryChange = useCallback(async (id, category) => {
     try {
@@ -1850,24 +1895,6 @@ function App() {
     setEvents(prev => prev.map(e => (e.id === event.id ? event : e)))
   }, [])
 
-  const handleEventRatingChange = useCallback(async (id, rating) => {
-    try {
-      replaceEvent(await api.updateEvent(id, { userRating: rating }, 'Failed to update rating'))
-    } catch (error) {
-      console.error('Error updating event rating:', error)
-      alert('Failed to update rating. Please try again.')
-    }
-  }, [replaceEvent])
-
-  const handleEventCommentChange = useCallback(async (id, comment) => {
-    try {
-      replaceEvent(await api.updateEvent(id, { userComment: comment }, 'Failed to update note'))
-    } catch (error) {
-      console.error('Error updating event note:', error)
-      alert('Failed to update note. Please try again.')
-    }
-  }, [replaceEvent])
-
   // Opening an event's link (or clicking its "New" mark) makes it seen. A
   // failure is only logged: the link has opened, and the mark stays for next time.
   const handleEventSeen = useCallback(async (id) => {
@@ -1889,6 +1916,19 @@ function App() {
     }
   }, [])
 
+  // Removes the event and records that it is not to the owner's taste. It
+  // lands in the "Removed" view like any removed event.
+  const handleEventNotInterested = useCallback(async (id) => {
+    try {
+      const event = await api.markEventNotInterested(id)
+      setEvents(prev => prev.filter(e => e.id !== id))
+      setRejectedEvents(prev => [event, ...prev.filter(e => e.id !== id)])
+    } catch (error) {
+      console.error('Error marking event as not interesting:', error)
+      alert('Failed to mark the event. Please try again.')
+    }
+  }, [])
+
   const handleRestoreEvent = useCallback(async (id) => {
     try {
       const event = await api.restoreEvent(id)
@@ -1899,11 +1939,6 @@ function App() {
       alert('Failed to restore event. Please try again.')
     }
   }, [])
-
-  const eventNoteTarget = useMemo(() => {
-    const event = eventNoteId != null ? events.find(e => e.id === eventNoteId) : null
-    return event ? { shortName: event.title, url: event.url, userComment: event.userComment } : null
-  }, [eventNoteId, events])
 
   // The note dialog is shared with places; it only needs a name and a note.
   const sourceNoteTarget = useMemo(() => {
@@ -2000,6 +2035,7 @@ function App() {
         // Useful links choice stays as it is.
         setStarFilter('all')
         setWhenFilter('all')
+        setPlaceFilter(DEFAULT_PLACE_FILTER)
         setSearchQuery('')
         searchInputRef.current?.focus()
       }
@@ -2054,6 +2090,7 @@ function App() {
           onRatingChange={handleRatingChange}
           onRemove={handleRemove}
           onCategoryChange={handleCategoryChange}
+          onVisitedChange={handleVisitedChange}
           onMoveToSources={handleMoveToSources}
           onMoveToLinks={handleMovePlaceToLinks}
           onOpenNote={handleOpenNote}
@@ -2073,9 +2110,8 @@ function App() {
           event={event}
           status={status}
           today={today}
-          onRatingChange={handleEventRatingChange}
-          onOpenNote={(e) => setEventNoteId(e.id)}
           onRemove={handleRemoveEvent}
+          onNotInterested={handleEventNotInterested}
           onSeen={handleEventSeen}
         />
       ))}
@@ -2208,6 +2244,8 @@ function App() {
           ))}
         </nav>
 
+        {/* Events are not rated, so the rating filter does not apply to them. */}
+        {(searching || view !== 'events') && (
         <div className="sidebar-stars" role="group" aria-label="Filter by rating">
           {STAR_FILTERS.map(({ id, label }) => (
             <button
@@ -2222,6 +2260,7 @@ function App() {
             </button>
           ))}
         </div>
+        )}
 
         {(removedCount > 0 || showingRejected) && (
           <div className="sidebar-toggles">
@@ -2373,11 +2412,31 @@ function App() {
                   </div>
                 )}
               </>
-            ) : typeCounts.places > 0 ? placesList : (
-              <div className="empty-state">
-                <div className="icon">📍</div>
-                <p>{activities.length > 0 ? 'No places match this filter' : 'No places yet'}</p>
-              </div>
+            ) : (
+              <>
+                <div className="when-filters" role="radiogroup" aria-label="Filter places">
+                  {PLACE_FILTER_BUTTONS.map(({ id, label, hint }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={placeFilter === id}
+                      className={`when-filter ${placeFilter === id ? 'active' : ''}`}
+                      onClick={() => setPlaceFilter(id)}
+                      title={hint}
+                    >
+                      {label}
+                      <span className="when-filter__count">{placeCounts[id]}</span>
+                    </button>
+                  ))}
+                </div>
+                {typeCounts.places > 0 ? placesList : (
+                  <div className="empty-state">
+                    <div className="icon">📍</div>
+                    <p>{activities.length > 0 ? 'No places match these filters' : 'No places yet'}</p>
+                  </div>
+                )}
+              </>
             )}
           </>
         )}
@@ -2410,15 +2469,6 @@ function App() {
           if (linkNoteId != null) handleLinkCommentChange(linkNoteId, text)
         }}
         onClose={() => setLinkNoteId(null)}
-      />
-
-      <NoteModal
-        key={eventNoteId != null ? `event-note:${eventNoteId}` : 'event-note:closed'}
-        activity={eventNoteTarget}
-        onSave={(text) => {
-          if (eventNoteId != null) handleEventCommentChange(eventNoteId, text)
-        }}
-        onClose={() => setEventNoteId(null)}
       />
 
       <NameModal
