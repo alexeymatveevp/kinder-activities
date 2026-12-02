@@ -17,6 +17,7 @@ export const KEEP_DAYS_AFTER_END = 14
 // point of keeping the row.
 export function keepReason(event) {
   if (event.notInterested) return 'not interested'
+  if (event.interested) return 'interested'
   if (event.userRating != null) return 'rated'
   if (event.userComment && event.userComment.trim()) return 'has a note'
   return null

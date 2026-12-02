@@ -36,6 +36,9 @@ import {
   updateEvent,
   setEventStatus,
   setEventNotInterested,
+  clearEventNotInterested,
+  setEventInterested,
+  clearEventInterested,
   markEventSeen,
 } from './db.js';
 import { runMigrations } from './migrate.js';
@@ -703,22 +706,50 @@ app.delete('/api/events/:id', route('remove event', async (req, res) => {
   res.json({ success: true, event });
 }));
 
+// The optional note of a reaction: text of up to 2000 characters, or null.
+function cleanReactionNote(body) {
+  if (body.note != null && typeof body.note !== 'string') throw new HttpError(400, 'Note must be text');
+  const note = (body.note || '').trim();
+  if (note.length > 2000) throw new HttpError(400, 'Note is too long (2000 characters at most)');
+  return note || null;
+}
+
 // Body (all optional): { reasons: [ids from src/notInterestedReasons.js], note }.
 function cleanNotInterested(body) {
   const reasons = body.reasons ?? [];
   if (!Array.isArray(reasons) || reasons.some((r) => !NOT_INTERESTED_REASON_IDS.includes(r))) {
     throw new HttpError(400, `Reasons must be a list of: ${NOT_INTERESTED_REASON_IDS.join(', ')}`);
   }
-  if (body.note != null && typeof body.note !== 'string') throw new HttpError(400, 'Note must be text');
-  const note = (body.note || '').trim();
-  if (note.length > 2000) throw new HttpError(400, 'Note is too long (2000 characters at most)');
-  return { reasons: [...new Set(reasons)], note: note || null };
+  return { reasons: [...new Set(reasons)], note: cleanReactionNote(body) };
 }
 
-// Removes the event like DELETE does, and records that the owner is not
-// interested in it, with the reasons and a note. Restoring it clears the flag.
+// Body (optional): { note }. The event stays in the list; the reaction is
+// kept to learn the owner's taste. Sending it again changes the note.
+app.post('/api/events/:id/interested', route('mark event as interesting', async (req, res) => {
+  const event = await setEventInterested(parseId(req.params.id), { note: cleanReactionNote(req.body || {}) });
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
+}));
+
+// The owner changed their mind: clears the flag and its note.
+app.delete('/api/events/:id/interested', route('clear interest in event', async (req, res) => {
+  const event = await clearEventInterested(parseId(req.params.id));
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
+}));
+
+// Records that the owner is not interested in the event, with the reasons and
+// a note. The event stays in the list, marked. Sending it again changes them;
+// marking it as interesting clears this.
 app.post('/api/events/:id/not-interested', route('mark event as not interesting', async (req, res) => {
   const event = await setEventNotInterested(parseId(req.params.id), cleanNotInterested(req.body || {}));
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
+}));
+
+// The owner changed their mind: clears the flag, its reasons and its note.
+app.delete('/api/events/:id/not-interested', route('clear lack of interest in event', async (req, res) => {
+  const event = await clearEventNotInterested(parseId(req.params.id));
   if (!event) throw new HttpError(404, 'Event not found');
   res.json({ success: true, event });
 }));

@@ -337,27 +337,109 @@ function NoteModal({ activity, onSave, onClose }) {
   )
 }
 
-// The pop-up behind an event's "Not interested" button: quick-pick reasons
-// (any number), an optional note in any language, and a way to skip the
-// reason. `onSubmit({ reasons, note })` throws on failure, which is shown here.
-function NotInterestedModal({ event, onSubmit, onClose }) {
-  const [reasons, setReasons] = useState([])
-  const [note, setNote] = useState('')
+// The pop-up behind an event's "Interested" button: only an optional note, in
+// any language. Opened again on an event that is already marked, it shows the
+// saved note and can take the interest back.
+// `onSubmit({ note })` and `onClear()` throw on failure, which is shown here.
+function InterestedModal({ event, onSubmit, onClear, onClose }) {
+  const [note, setNote] = useState(event.interested ? (event.userComment || '') : '')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
 
-  const submit = async (chosen) => {
+  const run = async (action) => {
     if (submitting) return
     setSubmitting(true)
     setError(null)
     try {
-      await onSubmit({ reasons: chosen, note: note.trim() })
+      await action()
       onClose()
     } catch (err) {
       setError(err?.message || 'Failed to save.')
       setSubmitting(false)
     }
   }
+
+  const save = () => run(() => onSubmit({ note: note.trim() }))
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') onClose()
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save()
+  }
+
+  return (
+    <div className="note-modal__overlay" onClick={onClose} onKeyDown={handleKeyDown}>
+      <div
+        className="note-modal__dialog not-interested__dialog"
+        role="dialog"
+        aria-label="Interested"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="note-modal__title">👍 Interested</h3>
+        <div className="note-modal__activity">{event.title}</div>
+
+        <textarea
+          className="note-modal__textarea"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="A note, if you like: what appeals to you, in English or Russian"
+          autoFocus
+          rows={3}
+          maxLength={2000}
+        />
+
+        {error && <div className="not-interested__error">⚠️ {error}</div>}
+
+        <div className="note-modal__actions">
+          <span className="note-modal__hint">The event stays in your list. Ctrl+Enter to save, Esc to cancel</span>
+          {event.interested && (
+            <button
+              type="button"
+              className="note-modal__cancel"
+              onClick={() => run(onClear)}
+              disabled={submitting}
+              title="Take the interest back; the note is deleted too"
+            >
+              No longer interested
+            </button>
+          )}
+          <button type="button" className="note-modal__cancel" onClick={onClose} disabled={submitting}>
+            Cancel
+          </button>
+          <button type="button" className="note-modal__save" onClick={save} disabled={submitting}>
+            {submitting ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// The pop-up behind an event's "Not interested" button: quick-pick reasons
+// (any number), an optional note in any language, and a way to skip the
+// reason. Opened again on an event that is already marked, it shows the saved
+// reasons and note and can take the mark back.
+// `onSubmit({ reasons, note })` and `onClear()` throw on failure, which is
+// shown here.
+function NotInterestedModal({ event, onSubmit, onClear, onClose }) {
+  const [reasons, setReasons] = useState(event.notInterested ? (event.notInterestedReasons || []) : [])
+  const [note, setNote] = useState(event.notInterested ? (event.userComment || '') : '')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState(null)
+
+  const run = async (action) => {
+    if (submitting) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      await action()
+      onClose()
+    } catch (err) {
+      setError(err?.message || 'Failed to save.')
+      setSubmitting(false)
+    }
+  }
+
+  const submit = (chosen) => run(() => onSubmit({ reasons: chosen, note: note.trim() }))
 
   const toggle = (id) =>
     setReasons(prev => (prev.includes(id) ? prev.filter(r => r !== id) : [...prev, id]))
@@ -405,7 +487,18 @@ function NotInterestedModal({ event, onSubmit, onClose }) {
         {error && <div className="not-interested__error">⚠️ {error}</div>}
 
         <div className="note-modal__actions">
-          <span className="note-modal__hint">Pick any reasons. Ctrl+Enter to save, Esc to cancel</span>
+          <span className="note-modal__hint">Pick any reasons. The event stays in your list. Ctrl+Enter to save, Esc to cancel</span>
+          {event.notInterested && (
+            <button
+              type="button"
+              className="note-modal__cancel"
+              onClick={() => run(onClear)}
+              disabled={submitting}
+              title="Take it back; the reasons and the note are deleted too"
+            >
+              Interested after all
+            </button>
+          )}
           <button type="button" className="note-modal__cancel" onClick={onClose} disabled={submitting}>
             Cancel
           </button>
@@ -414,7 +507,7 @@ function NotInterestedModal({ event, onSubmit, onClose }) {
             className="note-modal__cancel"
             onClick={() => submit([])}
             disabled={submitting}
-            title="Remove the event without picking a reason; the note is still saved"
+            title="Mark the event as not interesting without picking a reason; the note is still saved"
           >
             Without a reason
           </button>
@@ -1285,7 +1378,7 @@ function hostLabel(url) {
 }
 
 // An event or a season: when it is, where, and where it stands today.
-function EventCard({ event, status, today, onRemove, onNotInterested, onSeen }) {
+function EventCard({ event, status, today, onRemove, onInterested, onNotInterested, onSeen }) {
   // New until the owner opens its link (or clicks the mark itself).
   const isNew = !event.seenAt
   const markSeen = () => { if (isNew) onSeen(event.id) }
@@ -1320,6 +1413,18 @@ function EventCard({ event, status, today, onRemove, onNotInterested, onSeen }) 
           {where && event.kind !== 'season' ? ` · ${where}` : ''}
           {event.timeNote ? ` · ${event.timeNote}` : ''}
         </span>
+        {event.notInterested && (event.notInterestedReasons || []).length > 0 && (
+          <span className="activity-list-item__reasons">
+            {event.notInterestedReasons.map(id => (
+              <span key={id} className="activity-list-item__tag">{reasonLabel(id)}</span>
+            ))}
+          </span>
+        )}
+        {(event.interested || event.notInterested) && event.userComment && (
+          <span className="activity-list-item__interest-note" title={event.userComment}>
+            📝 {event.userComment}
+          </span>
+        )}
         {sourceUrls.length > 0 && (
           <span className="activity-list-item__found-on">
             Found on
@@ -1355,13 +1460,37 @@ function EventCard({ event, status, today, onRemove, onNotInterested, onSeen }) 
       {status.prepare && (
         <span className="time-status time-status--prepare">{status.prepare.label}</span>
       )}
+      {event.interested && (
+        <span className="activity-list-item__tag" title="You marked this event as interesting">
+          👍 Interested
+        </span>
+      )}
+      {event.notInterested && (
+        <span className="activity-list-item__tag" title="You marked this event as not your kind of thing">
+          👎 Not interested
+        </span>
+      )}
 
       <div className="activity-list-item__actions">
         <button
           type="button"
-          className="activity-list-item__restore"
+          className={`activity-list-item__restore ${event.interested ? 'activity-list-item__restore--interested' : ''}`}
+          onClick={() => onInterested(event)}
+          aria-pressed={event.interested === true}
+          title={event.interested
+            ? 'You are interested in this event. Click to change the note or take it back.'
+            : 'Remember that this is your kind of thing. The event stays in the list.'}
+        >
+          👍 Interested
+        </button>
+        <button
+          type="button"
+          className={`activity-list-item__restore ${event.notInterested ? 'activity-list-item__restore--not-interested' : ''}`}
           onClick={() => onNotInterested(event)}
-          title="Remove this event and remember that it is not your kind of thing"
+          aria-pressed={event.notInterested === true}
+          title={event.notInterested
+            ? 'You are not interested in this event. Click to change the reasons or take it back.'
+            : 'Remember that this is not your kind of thing. The event stays in the list.'}
         >
           👎 Not interested
         </button>
@@ -1445,6 +1574,7 @@ function App() {
   const [addLinkOpen, setAddLinkOpen] = useState(false)
   // The event whose "Not interested" pop-up is open.
   const [notInterestedEventId, setNotInterestedEventId] = useState(null)
+  const [interestedEventId, setInterestedEventId] = useState(null)
   // Events (one-time events and seasons) and the removed ones.
   const [events, setEvents] = useState([])
   const [rejectedEvents, setRejectedEvents] = useState([])
@@ -2020,14 +2150,24 @@ function App() {
     }
   }, [])
 
-  // Removes the event and records that it is not to the owner's taste. It
-  // lands in the "Removed" view like any removed event.
-  // Throws on failure so the pop-up can show the server's message.
+  // The owner likes the event, or does not: it stays in the list, marked, and
+  // the two exclude each other (the server clears the other one).
+  // The handlers throw on failure so the pop-up can show the server's message.
+  const handleEventInterested = useCallback(async (id, { note }) => {
+    replaceEvent(await api.markEventInterested(id, { note }))
+  }, [replaceEvent])
+
+  const handleEventInterestCleared = useCallback(async (id) => {
+    replaceEvent(await api.clearEventInterested(id))
+  }, [replaceEvent])
+
   const handleEventNotInterested = useCallback(async (id, { reasons, note }) => {
-    const event = await api.markEventNotInterested(id, { reasons, note })
-    setEvents(prev => prev.filter(e => e.id !== id))
-    setRejectedEvents(prev => [event, ...prev.filter(e => e.id !== id)])
-  }, [])
+    replaceEvent(await api.markEventNotInterested(id, { reasons, note }))
+  }, [replaceEvent])
+
+  const handleEventNotInterestedCleared = useCallback(async (id) => {
+    replaceEvent(await api.clearEventNotInterested(id))
+  }, [replaceEvent])
 
   const handleRestoreEvent = useCallback(async (id) => {
     try {
@@ -2211,6 +2351,7 @@ function App() {
           status={status}
           today={today}
           onRemove={handleRemoveEvent}
+          onInterested={(e) => setInterestedEventId(e.id)}
           onNotInterested={(e) => setNotInterestedEventId(e.id)}
           onSeen={handleEventSeen}
         />
@@ -2590,6 +2731,19 @@ function App() {
         onReanalyse={handleReanalyse}
       />
 
+      {interestedEventId != null && (() => {
+        const target = events.find(e => e.id === interestedEventId)
+        return target ? (
+          <InterestedModal
+            key={`interested:${interestedEventId}`}
+            event={target}
+            onSubmit={(answer) => handleEventInterested(target.id, answer)}
+            onClear={() => handleEventInterestCleared(target.id)}
+            onClose={() => setInterestedEventId(null)}
+          />
+        ) : null
+      })()}
+
       {notInterestedEventId != null && (() => {
         const target = events.find(e => e.id === notInterestedEventId)
         return target ? (
@@ -2597,6 +2751,7 @@ function App() {
             key={`not-interested:${notInterestedEventId}`}
             event={target}
             onSubmit={(answer) => handleEventNotInterested(target.id, answer)}
+            onClear={() => handleEventNotInterestedCleared(target.id)}
             onClose={() => setNotInterestedEventId(null)}
           />
         ) : null

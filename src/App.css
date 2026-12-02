@@ -2736,3 +2736,44 @@ a.event-calendar__popup-title:hover {
     margin-left: 0;
   }
 }
+
+/* An event marked "Interested" (green) or "Not interested" (red): the button
+   stays lit, and the note sits under the title. */
+.activity-list-item__restore--interested,
+.activity-list-item__restore--interested:hover {
+  background: #4caf50;
+  border-color: #4caf50;
+  color: white;
+}
+
+.activity-list-item__restore--not-interested,
+.activity-list-item__restore--not-interested:hover {
+  background: #e53935;
+  border-color: #e53935;
+  color: white;
+}
+
+.activity-list-item__restore--interested:hover,
+.activity-list-item__restore--not-interested:hover {
+  opacity: 0.9;
+}
+
+.activity-list-item__reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.activity-list-item__interest-note {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Green and red now mean "marked", so hovering an event's action buttons is
+   only a neutral darkening. */
+.activity-list-item__actions .activity-list-item__restore:not(.activity-list-item__restore--interested):not(.activity-list-item__restore--not-interested):hover {
+  border-color: #999;
+  color: var(--text-primary, #333);
+}

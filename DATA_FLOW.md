@@ -69,6 +69,7 @@ The Python services never create or alter tables. `server/db_service.py` checks 
 | `007_place_visited.sql` | Adds `places.visited` |
 | `008_event_not_interested.sql` | Adds `events.notInterested` |
 | `009_event_not_interested_reasons.sql` | Adds `events.notInterestedReasons` |
+| `010_event_interested.sql` | Adds `events.interested` |
 
 Identifiers are camelCase and double-quoted everywhere, matching the JSON served to the frontend.
 
@@ -103,7 +104,8 @@ An event may belong to a place (`placeId`) or stand alone. A place's season, suc
 | `prepareFrom`, `prepareNote` | When to act ahead: booking opens, registration deadline |
 | `ageMin`, `ageNote`, `price`, `bookingNote`, `checkedAt` | As for places. An event added by the scout has no `checkedAt`: its facts come from a source's listing and are not confirmed |
 | `sourceUrls` | Every source page the event was found on, the most detailed first. The app lists them under the event as "Found on" links |
-| `notInterested`, `notInterestedReasons` | The owner removed the event with the "Not interested" button: it is also `rejected`, and the flag records why. The reasons are ids of the quick buttons in the pop-up (`src/notInterestedReasons.js`: far, age, timing, not-event, details); the list may be empty. A free-text note typed in the pop-up is saved in `userComment`. All of it is kept to learn the owner's taste for events. Restoring the event clears the flag and the reasons, and keeps the note |
+| `interested` | The owner pressed "Interested": the event stays in the list, marked (the button turns green). An optional note typed in the pop-up is saved in `userComment`. Pressing it again edits the note, and "No longer interested" clears the flag and the note. It excludes `notInterested`: setting one clears the other, together with the note that came with it. Kept to learn the owner's taste for events |
+| `notInterested`, `notInterestedReasons` | The owner pressed "Not interested": the event stays in the list, marked (the button turns red). The reasons are ids of the quick buttons in the pop-up (`src/notInterestedReasons.js`: far, age, timing, not-event, details); the list may be empty. A free-text note typed in the pop-up is saved in `userComment`. "Interested after all" clears the flag, the reasons and the note. It excludes `interested`: setting one clears the other. Removing the event is a separate step (`status = 'rejected'`), and restoring a removed event clears the flag. Older rows may be both removed and marked. All of it is kept to learn the owner's taste for events |
 | `seenAt` | The day the owner first opened the event. Empty means **new**: the app marks it and offers a "New" filter. Opening the event's link, or clicking the mark, sets it |
 | `userRating`, `userComment`, `status`, `rejectedAt`, `createdAt`, `lastUpdated` | As for places |
 
@@ -113,7 +115,7 @@ The status of an event (starts in N days, on now, ends in N days, closed until a
 
 `jobs/` holds the jobs that run inside the API process; `jobs/index.js` lists them. Each runs once about 30 seconds after the API starts and then every 24 hours. The server restarts the API every morning at 06:00, so each job runs at least daily without any setup on the server. `KINDER_JOBS=off` in the environment runs none.
 
-The one job so far, `jobs/housekeeping.js`, **deletes events that ended more than 14 days ago**. It keeps, for good, any event that is marked `notInterested`, has a star rating or has a note. The decision is made by `jobs/pastEvents.js`, which asks `src/timeStatus.js` whether the event is over, so it can only touch events the app has stopped listing. Seasons that repeat every year and events without an end date never end.
+The one job so far, `jobs/housekeeping.js`, **deletes events that ended more than 14 days ago**. It keeps, for good, any event that is marked `notInterested` or `interested`, has a star rating or has a note. The decision is made by `jobs/pastEvents.js`, which asks `src/timeStatus.js` whether the event is over, so it can only touch events the app has stopped listing. Seasons that repeat every year and events without an end date never end.
 
 - `npm run housekeeping` lists what it would delete. `npm run housekeeping -- --apply` deletes it.
 - Every deleted event is logged with its id, title and dates (`journalctl -u kinder-activities-api | grep housekeeping`).
@@ -169,7 +171,10 @@ All routes are under `/api`. Rows are addressed by numeric `id`.
 | `GET /events?status=…&placeId=…` | List events; active listings hide events of removed places |
 | `POST /events`, `PATCH /events/:id` | Create and change events; cross-field rules are validated |
 | `DELETE /events/:id`, `POST /events/:id/restore` | Remove and restore |
-| `POST /events/:id/not-interested` | Remove the event and set `notInterested`. Body, all optional: `{ reasons: [ids], note }`; unknown reason ids are refused |
+| `POST /events/:id/interested` | Set `interested` and leave the event in the list. Body, optional: `{ note }`; sending it again changes the note |
+| `DELETE /events/:id/interested` | Clear `interested` and the note |
+| `POST /events/:id/not-interested` | Set `notInterested`, clear `interested`; the event stays in the list. Body, all optional: `{ reasons: [ids], note }`; unknown reason ids are refused. Sending it again changes them |
+| `DELETE /events/:id/not-interested` | Clear `notInterested`, the reasons and the note |
 | `POST /events/:id/seen` | The owner opened the event; it stops being new |
 
 The API has no authentication.

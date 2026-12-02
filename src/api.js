@@ -110,10 +110,24 @@ export const api = {
   rejectEvent: async (id) =>
     (await request(`/events/${id}`, { method: 'DELETE', fallbackError: 'Failed to remove event' })).event,
 
-  // Removes the event and records that the owner is not interested in it.
-  // body: { reasons?: [reason ids], note? }; the note is saved as the event's note.
+  // Records that the owner is not interested in the event; it stays in the list,
+  // marked. body: { reasons?: [reason ids], note? }; the note is saved as the
+  // event's note.
   markEventNotInterested: async (id, body = {}) =>
     (await request(`/events/${id}/not-interested`, { method: 'POST', body, fallbackError: 'Failed to mark the event as not interesting' })).event,
+
+  // Takes it back (the flag, the reasons and the note are cleared).
+  clearEventNotInterested: async (id) =>
+    (await request(`/events/${id}/not-interested`, { method: 'DELETE', fallbackError: 'Failed to clear the mark' })).event,
+
+  // The owner likes the event: it stays in the list. body: { note? }.
+  // Sending it again changes the note.
+  markEventInterested: async (id, body = {}) =>
+    (await request(`/events/${id}/interested`, { method: 'POST', body, fallbackError: 'Failed to mark the event as interesting' })).event,
+
+  // Takes the interest back (the flag and its note are cleared).
+  clearEventInterested: async (id) =>
+    (await request(`/events/${id}/interested`, { method: 'DELETE', fallbackError: 'Failed to clear the interest' })).event,
 
   restoreEvent: async (id) =>
     (await request(`/events/${id}/restore`, { method: 'POST', fallbackError: 'Failed to restore event' })).event,

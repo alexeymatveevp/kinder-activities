@@ -45,6 +45,14 @@ test('an event with individual days ends on its last day', () => {
   assert.equal(findPastEvents([days], TODAY).remove.length, 1)
 })
 
+test('an interested event is spared, with or without a note', () => {
+  const base = { startDate: '2026-11-01', endDate: '2026-11-02' }
+  const liked = event({ ...base, interested: true })
+  const found = findPastEvents([liked], TODAY)
+  assert.equal(found.remove.length, 0)
+  assert.deepEqual(found.spared.map((s) => s.reason), ['interested'])
+})
+
 test('not interested, rated and noted events are spared, with the reason', () => {
   const base = { startDate: '2026-11-01', endDate: '2026-11-02' }
   const skipped = event({ ...base, notInterested: true, status: 'rejected' })

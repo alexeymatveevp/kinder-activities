@@ -441,6 +441,7 @@ function rowToEvent(row) {
     if (row[field] != null) event[field] = row[field];
   }
   if (row.dates && row.dates.length) event.dates = row.dates;
+  if (row.interested === true) event.interested = true;
   if (row.notInterested === true) event.notInterested = true;
   if (row.notInterestedReasons && row.notInterestedReasons.length) {
     event.notInterestedReasons = row.notInterestedReasons;
@@ -557,17 +558,60 @@ export async function setEventStatus(id, status) {
   return rowCount ? getEventById(id) : null;
 }
 
-// Removes the event and records that the owner is not interested in it, with
-// the quick-pick reasons (may be empty) and an optional note. A note replaces
-// the event's note; without one, an existing note is left alone.
+// Records that the owner is not interested in the event, with the quick-pick
+// reasons (may be empty) and an optional note. The event stays in the list,
+// marked; "Remove" is a separate step. A note replaces the event's note;
+// without one, an existing note is left alone, unless it was written while
+// the event was marked as interesting: that note says the opposite of what is
+// recorded now. Asking again changes the reasons and the note.
 export async function setEventNotInterested(id, { reasons = [], note = null } = {}) {
   const { rowCount } = await pool.query(
     `UPDATE events
-        SET "status" = 'rejected', "rejectedAt" = $1, "notInterested" = TRUE,
-            "notInterestedReasons" = $2::text[],
-            "userComment" = COALESCE($3, "userComment")
-      WHERE "id" = $4`,
-    [todayISO(), reasons.length ? reasons : null, note, id],
+        SET "notInterested" = TRUE,
+            "notInterestedReasons" = $1::text[],
+            "userComment" = COALESCE($2, CASE WHEN "interested" THEN NULL ELSE "userComment" END),
+            "interested" = FALSE
+      WHERE "id" = $3`,
+    [reasons.length ? reasons : null, note, id],
+  );
+  return rowCount ? getEventById(id) : null;
+}
+
+// The owner is interested after all: the flag and the reasons and note that
+// went with "not interested" are cleared. Nothing else changes.
+export async function clearEventNotInterested(id) {
+  const { rowCount } = await pool.query(
+    `UPDATE events
+        SET "notInterested" = FALSE, "notInterestedReasons" = NULL, "userComment" = NULL
+      WHERE "id" = $1`,
+    [id],
+  );
+  return rowCount ? getEventById(id) : null;
+}
+
+// Records that the owner is interested in the event, with an optional note
+// (a note replaces the event's note; without one an existing note stays,
+// unless it came with "not interested"). Asking again changes the note. The
+// event stays in the list. Interest and "not interested" exclude each other.
+export async function setEventInterested(id, { note = null } = {}) {
+  const { rowCount } = await pool.query(
+    `UPDATE events
+        SET "interested" = TRUE,
+            "userComment" = COALESCE($1, CASE WHEN "notInterested" THEN NULL ELSE "userComment" END),
+            "notInterested" = FALSE, "notInterestedReasons" = NULL
+      WHERE "id" = $2`,
+    [note, id],
+  );
+  return rowCount ? getEventById(id) : null;
+}
+
+// The owner is no longer interested after all: the flag and the note that
+// went with it are cleared. This is not "not interested"; nothing is
+// recorded against the event.
+export async function clearEventInterested(id) {
+  const { rowCount } = await pool.query(
+    'UPDATE events SET "interested" = FALSE, "userComment" = NULL WHERE "id" = $1',
+    [id],
   );
   return rowCount ? getEventById(id) : null;
 }
