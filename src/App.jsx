@@ -3,6 +3,7 @@ import MapScreen from './MapScreen'
 import EventCalendar from './EventCalendar.jsx'
 import { api } from './api'
 import { timeStatus, todayInBerlin, formatDay, formatMonth } from './timeStatus'
+import { NOT_INTERESTED_REASONS, reasonLabel } from './notInterestedReasons'
 import {
   DEFAULT_PLACE_FILTER, NEAR_MINUTES, passesPlaceFilter, placeFilterCounts,
 } from './placeFilters'
@@ -330,6 +331,101 @@ function NoteModal({ activity, onSave, onClose }) {
           <span className="note-modal__hint">Ctrl+Enter to save, Esc to cancel</span>
           <button type="button" className="note-modal__cancel" onClick={onClose}>Cancel</button>
           <button type="button" className="note-modal__save" onClick={handleSave}>Save</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// The pop-up behind an event's "Not interested" button: quick-pick reasons
+// (any number), an optional note in any language, and a way to skip the
+// reason. `onSubmit({ reasons, note })` throws on failure, which is shown here.
+function NotInterestedModal({ event, onSubmit, onClose }) {
+  const [reasons, setReasons] = useState([])
+  const [note, setNote] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState(null)
+
+  const submit = async (chosen) => {
+    if (submitting) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      await onSubmit({ reasons: chosen, note: note.trim() })
+      onClose()
+    } catch (err) {
+      setError(err?.message || 'Failed to save.')
+      setSubmitting(false)
+    }
+  }
+
+  const toggle = (id) =>
+    setReasons(prev => (prev.includes(id) ? prev.filter(r => r !== id) : [...prev, id]))
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') onClose()
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(reasons)
+  }
+
+  return (
+    <div className="note-modal__overlay" onClick={onClose} onKeyDown={handleKeyDown}>
+      <div
+        className="note-modal__dialog not-interested__dialog"
+        role="dialog"
+        aria-label="Not interested"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="note-modal__title">👎 Not interested</h3>
+        <div className="note-modal__activity">{event.title}</div>
+
+        <div className="reason-chips" role="group" aria-label="Why not?">
+          {NOT_INTERESTED_REASONS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              className={`reason-chip ${reasons.includes(id) ? 'selected' : ''}`}
+              aria-pressed={reasons.includes(id)}
+              onClick={() => toggle(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <textarea
+          className="note-modal__textarea"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="A note, if you like: in English or Russian"
+          autoFocus
+          rows={3}
+          maxLength={2000}
+        />
+
+        {error && <div className="not-interested__error">⚠️ {error}</div>}
+
+        <div className="note-modal__actions">
+          <span className="note-modal__hint">Pick any reasons. Ctrl+Enter to save, Esc to cancel</span>
+          <button type="button" className="note-modal__cancel" onClick={onClose} disabled={submitting}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="note-modal__cancel"
+            onClick={() => submit([])}
+            disabled={submitting}
+            title="Remove the event without picking a reason; the note is still saved"
+          >
+            Without a reason
+          </button>
+          <button
+            type="button"
+            className="note-modal__save"
+            onClick={() => submit(reasons)}
+            disabled={submitting || reasons.length === 0}
+          >
+            {submitting ? 'Saving…' : 'Save'}
+          </button>
         </div>
       </div>
     </div>
@@ -1067,6 +1163,12 @@ function RejectedCard({ item, kind, onRestore }) {
           👎 Not interested
         </span>
       )}
+      {kind === 'event' && item.notInterested && (item.notInterestedReasons || []).map(id => (
+        <span key={id} className="activity-list-item__tag">{reasonLabel(id)}</span>
+      ))}
+      {kind === 'event' && item.notInterested && item.userComment && (
+        <span className="activity-list-item__rejected-note" title={item.userComment}>📝 {item.userComment}</span>
+      )}
       {link && (
         <a
           className="activity-list-item__rejected-url"
@@ -1258,7 +1360,7 @@ function EventCard({ event, status, today, onRemove, onNotInterested, onSeen }) 
         <button
           type="button"
           className="activity-list-item__restore"
-          onClick={() => onNotInterested(event.id)}
+          onClick={() => onNotInterested(event)}
           title="Remove this event and remember that it is not your kind of thing"
         >
           👎 Not interested
@@ -1341,6 +1443,8 @@ function App() {
   const [rejectedLinks, setRejectedLinks] = useState([])
   const [linkNoteId, setLinkNoteId] = useState(null)
   const [addLinkOpen, setAddLinkOpen] = useState(false)
+  // The event whose "Not interested" pop-up is open.
+  const [notInterestedEventId, setNotInterestedEventId] = useState(null)
   // Events (one-time events and seasons) and the removed ones.
   const [events, setEvents] = useState([])
   const [rejectedEvents, setRejectedEvents] = useState([])
@@ -1918,15 +2022,11 @@ function App() {
 
   // Removes the event and records that it is not to the owner's taste. It
   // lands in the "Removed" view like any removed event.
-  const handleEventNotInterested = useCallback(async (id) => {
-    try {
-      const event = await api.markEventNotInterested(id)
-      setEvents(prev => prev.filter(e => e.id !== id))
-      setRejectedEvents(prev => [event, ...prev.filter(e => e.id !== id)])
-    } catch (error) {
-      console.error('Error marking event as not interesting:', error)
-      alert('Failed to mark the event. Please try again.')
-    }
+  // Throws on failure so the pop-up can show the server's message.
+  const handleEventNotInterested = useCallback(async (id, { reasons, note }) => {
+    const event = await api.markEventNotInterested(id, { reasons, note })
+    setEvents(prev => prev.filter(e => e.id !== id))
+    setRejectedEvents(prev => [event, ...prev.filter(e => e.id !== id)])
   }, [])
 
   const handleRestoreEvent = useCallback(async (id) => {
@@ -2111,7 +2211,7 @@ function App() {
           status={status}
           today={today}
           onRemove={handleRemoveEvent}
-          onNotInterested={handleEventNotInterested}
+          onNotInterested={(e) => setNotInterestedEventId(e.id)}
           onSeen={handleEventSeen}
         />
       ))}
@@ -2489,6 +2589,18 @@ function App() {
         onSaveMapsLink={handleMapsLinkChange}
         onReanalyse={handleReanalyse}
       />
+
+      {notInterestedEventId != null && (() => {
+        const target = events.find(e => e.id === notInterestedEventId)
+        return target ? (
+          <NotInterestedModal
+            key={`not-interested:${notInterestedEventId}`}
+            event={target}
+            onSubmit={(answer) => handleEventNotInterested(target.id, answer)}
+            onClose={() => setNotInterestedEventId(null)}
+          />
+        ) : null
+      })()}
 
       {addModalOpen && (
         <AddActivityModal

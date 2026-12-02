@@ -442,6 +442,9 @@ function rowToEvent(row) {
   }
   if (row.dates && row.dates.length) event.dates = row.dates;
   if (row.notInterested === true) event.notInterested = true;
+  if (row.notInterestedReasons && row.notInterestedReasons.length) {
+    event.notInterestedReasons = row.notInterestedReasons;
+  }
   // Every source page the event was found on, the most detailed first.
   if (row.sourceUrls && row.sourceUrls.length) event.sourceUrls = row.sourceUrls;
   return event;
@@ -546,18 +549,25 @@ export async function setEventStatus(id, status) {
     `UPDATE events
         SET "status" = $1,
             "rejectedAt" = $2,
-            "notInterested" = CASE WHEN $1::text = 'active' THEN FALSE ELSE "notInterested" END
+            "notInterested" = CASE WHEN $1::text = 'active' THEN FALSE ELSE "notInterested" END,
+            "notInterestedReasons" = CASE WHEN $1::text = 'active' THEN NULL ELSE "notInterestedReasons" END
       WHERE "id" = $3`,
     [status, status === 'rejected' ? todayISO() : null, id],
   );
   return rowCount ? getEventById(id) : null;
 }
 
-// Removes the event and records that the owner is not interested in it.
-export async function setEventNotInterested(id) {
+// Removes the event and records that the owner is not interested in it, with
+// the quick-pick reasons (may be empty) and an optional note. A note replaces
+// the event's note; without one, an existing note is left alone.
+export async function setEventNotInterested(id, { reasons = [], note = null } = {}) {
   const { rowCount } = await pool.query(
-    'UPDATE events SET "status" = \'rejected\', "rejectedAt" = $1, "notInterested" = TRUE WHERE "id" = $2',
-    [todayISO(), id],
+    `UPDATE events
+        SET "status" = 'rejected', "rejectedAt" = $1, "notInterested" = TRUE,
+            "notInterestedReasons" = $2::text[],
+            "userComment" = COALESCE($3, "userComment")
+      WHERE "id" = $4`,
+    [todayISO(), reasons.length ? reasons : null, note, id],
   );
   return rowCount ? getEventById(id) : null;
 }

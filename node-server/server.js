@@ -40,6 +40,7 @@ import {
 } from './db.js';
 import { runMigrations } from './migrate.js';
 import { startJobs } from '../jobs/index.js';
+import { NOT_INTERESTED_REASON_IDS } from '../src/notInterestedReasons.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '..');
@@ -702,10 +703,22 @@ app.delete('/api/events/:id', route('remove event', async (req, res) => {
   res.json({ success: true, event });
 }));
 
+// Body (all optional): { reasons: [ids from src/notInterestedReasons.js], note }.
+function cleanNotInterested(body) {
+  const reasons = body.reasons ?? [];
+  if (!Array.isArray(reasons) || reasons.some((r) => !NOT_INTERESTED_REASON_IDS.includes(r))) {
+    throw new HttpError(400, `Reasons must be a list of: ${NOT_INTERESTED_REASON_IDS.join(', ')}`);
+  }
+  if (body.note != null && typeof body.note !== 'string') throw new HttpError(400, 'Note must be text');
+  const note = (body.note || '').trim();
+  if (note.length > 2000) throw new HttpError(400, 'Note is too long (2000 characters at most)');
+  return { reasons: [...new Set(reasons)], note: note || null };
+}
+
 // Removes the event like DELETE does, and records that the owner is not
-// interested in it. Restoring it clears the flag.
+// interested in it, with the reasons and a note. Restoring it clears the flag.
 app.post('/api/events/:id/not-interested', route('mark event as not interesting', async (req, res) => {
-  const event = await setEventNotInterested(parseId(req.params.id));
+  const event = await setEventNotInterested(parseId(req.params.id), cleanNotInterested(req.body || {}));
   if (!event) throw new HttpError(404, 'Event not found');
   res.json({ success: true, event });
 }));
