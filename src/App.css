@@ -690,7 +690,7 @@
   background: var(--accent-coral);
 }
 
-/* First or last day of a long run: a ring, not a filled dot. */
+/* First or last day of a run of days in a row: a ring, not a filled dot. */
 .event-calendar__dot--start,
 .event-calendar__dot--end {
   background: transparent;

@@ -12,10 +12,11 @@ export const MONTH_NAMES = [
 // Weeks start on Monday, as calendars in Germany do.
 export const WEEKDAY_NAMES = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
 
-// An event running longer than this is marked only on its first and last
-// day. Marking every day of a two-month ice rink would bury the one-day
-// events the calendar is there to show.
-export const LONG_RUN_DAYS = 14
+// A run of this many days in a row or more is marked only on its first and
+// last day, not with a dot on every day: the owner wants an event that is on
+// every day between two dates shown by its start and end (decided on
+// 2026-12-13). Shorter runs, such as a Saturday and Sunday, mark each day.
+export const RUN_DAYS = 3
 
 const pad = (n) => String(n).padStart(2, '0')
 
@@ -49,17 +50,49 @@ export function monthGrid(year, month) {
   return weeks
 }
 
-// The days on which an event is marked in the calendar: [{ date, mark }].
+// Splits sorted dates into runs of consecutive days: [[from, to], ...].
+function consecutiveRuns(dates) {
+  const runs = []
+  for (const date of dates) {
+    const last = runs[runs.length - 1]
+    if (last && addDays(last[1], 1) === date) last[1] = date
+    else runs.push([date, date])
+  }
+  return runs
+}
+
+// The marks for one run of consecutive days. `last` says whether the run
+// ends on the event's last day.
+function runMarks(from, to, last) {
+  const length = daysBetween(from, to) + 1
+  if (length >= RUN_DAYS) {
+    return [
+      { date: from, mark: 'start', from, to, last },
+      { date: to, mark: 'end', from, to, last },
+    ]
+  }
+  const marks = []
+  for (let date = from; date <= to; date = addDays(date, 1)) marks.push({ date, mark: 'day' })
+  return marks
+}
+
+// The days on which an event is marked in the calendar:
+// [{ date, mark, from?, to?, last? }].
 //   'day'    it happens on that day
-//   'start'  first day of a long run, or of one with no announced end
-//   'end'    last day of a long run
-// A season (a ski area open December to April) leaves no marks: it is a
-// time frame, not something that happens on particular days. A date known
-// only to the month isn't a day either, so it is not marked.
+//   'start'  first day of a run of RUN_DAYS or more days in a row, or of an
+//            event with no announced end
+//   'end'    last day of such a run
+// A run carries its first and last day (`from`, `to`) and whether it ends on
+// the event's last day (`last`); an event on individual days (5, 6, 8 to 13
+// December) can have several runs. A season (a ski area open December to
+// April) leaves no marks: it is a time frame, not something that happens on
+// particular days. A date known only to the month isn't a day either, so it
+// is not marked.
 export function eventDayMarks(event) {
   if (event.kind === 'season' || !event.startDate) return []
   if (event.dates && event.dates.length) {
-    return event.dates.map((date) => ({ date, mark: 'day' }))
+    const runs = consecutiveRuns([...event.dates].sort())
+    return runs.flatMap(([from, to], i) => runMarks(from, to, i === runs.length - 1))
   }
 
   const exactStart = (event.startPrecision || 'day') === 'day'
@@ -69,25 +102,25 @@ export function eventDayMarks(event) {
   if (!end) return exactStart ? [{ date: start, mark: 'start' }] : []
   if (end === start) return exactStart ? [{ date: start, mark: 'day' }] : []
 
-  if (!exactStart || !exactEnd || daysBetween(start, end) + 1 > LONG_RUN_DAYS) {
+  if (!exactStart || !exactEnd) {
     return [
       ...(exactStart ? [{ date: start, mark: 'start' }] : []),
-      ...(exactEnd ? [{ date: end, mark: 'end' }] : []),
+      ...(exactEnd ? [{ date: end, mark: 'end', last: true }] : []),
     ]
   }
-  const marks = []
-  for (let date = start; date <= end; date = addDays(date, 1)) marks.push({ date, mark: 'day' })
-  return marks
+  return runMarks(start, end, true)
 }
 
-// Groups events by day: a Map from date to [{ event, mark }], each day's
-// entries in the order the events were given.
-export function eventsByDay(events) {
+// Groups events by day: a Map from date to [{ event, mark, ... }], each day's
+// entries in the order the events were given. Days before `from` (today, as
+// the app passes it) get nothing: the calendar shows no marks in the past.
+export function eventsByDay(events, from = null) {
   const days = new Map()
   for (const event of events) {
-    for (const { date, mark } of eventDayMarks(event)) {
-      if (!days.has(date)) days.set(date, [])
-      days.get(date).push({ event, mark })
+    for (const entry of eventDayMarks(event)) {
+      if (from && entry.date < from) continue
+      if (!days.has(entry.date)) days.set(entry.date, [])
+      days.get(entry.date).push({ event, ...entry })
     }
   }
   return days

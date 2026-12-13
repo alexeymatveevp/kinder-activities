@@ -5,12 +5,22 @@ import { formatDay } from './timeStatus'
 // At most this many dots are drawn in a day cell; the pop-up lists them all.
 const MAX_DOTS = 3
 
-const MARK_LABELS = { start: 'starts', end: 'last day' }
+// What a first or last day of a run says in the pop-up, e.g. "daily until
+// 20 Dec" or "daily since 4 Dec, last day".
+function markLabel({ mark, from, to, last }, today) {
+  if (mark === 'start') return to ? `daily until ${formatDay(to, today)}` : 'starts'
+  if (mark === 'end') {
+    if (!from) return 'last day'
+    return `daily since ${formatDay(from, today)}${last ? ', last day' : ''}`
+  }
+  return null
+}
 
 // One line of the pop-up: the event, as a link to its page when it has one.
-function DayEvent({ event, mark }) {
+function DayEvent({ entry, today }) {
+  const { event } = entry
   const where = event.placeName || event.locationText
-  const details = [MARK_LABELS[mark], event.timeNote, where].filter(Boolean).join(' · ')
+  const details = [markLabel(entry, today), event.timeNote, where].filter(Boolean).join(' · ')
   return (
     <li className="event-calendar__popup-item">
       {event.url ? (
@@ -85,8 +95,8 @@ function DayCell({ date, today, entries, isActive, isPinned, column, onHover, on
             )}
           </div>
           <ul className="event-calendar__popup-list">
-            {entries.map(({ event, mark }) => (
-              <DayEvent key={event.id} event={event} mark={mark} />
+            {entries.map((entry) => (
+              <DayEvent key={entry.event.id} entry={entry} today={today} />
             ))}
           </ul>
         </div>
@@ -97,8 +107,8 @@ function DayCell({ date, today, entries, isActive, isPinned, column, onHover, on
 
 // Three months as ordinary calendar grids, the current month first. A day on
 // which something happens carries a dot; its pop-up says what. Seasons are
-// left out, and a long run is marked on its first and last day only (see
-// eventDayMarks).
+// left out, an event on several days in a row is marked on its first and
+// last day only (see eventDayMarks), and days before today carry nothing.
 export default function EventCalendar({ events, today, monthCount = 3 }) {
   // The day whose pop-up is showing, and whether a tap pinned it open.
   const [activeDay, setActiveDay] = useState(null)
@@ -106,7 +116,7 @@ export default function EventCalendar({ events, today, monthCount = 3 }) {
   const rootRef = useRef(null)
 
   const months = useMemo(() => calendarMonths(today, monthCount), [today, monthCount])
-  const days = useMemo(() => eventsByDay(events), [events])
+  const days = useMemo(() => eventsByDay(events, today), [events, today])
 
   // A pinned pop-up closes on Escape or on a click outside the calendar.
   useEffect(() => {

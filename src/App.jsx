@@ -4,6 +4,7 @@ import EventCalendar from './EventCalendar.jsx'
 import { api } from './api'
 import { timeStatus, todayInBerlin, formatDay, formatMonth } from './timeStatus'
 import { NOT_INTERESTED_REASONS, reasonLabel } from './notInterestedReasons'
+import { ownerMark } from './ownerMarks'
 import {
   DEFAULT_PLACE_FILTER, NEAR_MINUTES, passesPlaceFilter, placeFilterCounts,
 } from './placeFilters'
@@ -49,11 +50,16 @@ const WHEN_FILTERS = [
   },
 ]
 
-// The one choice next to WHEN_FILTERS that lists events which are over. The
-// housekeeping job deletes an event once it is over unless you marked it
-// (interested, not interested, a rating or a note); those stay, for history,
-// and are shown only here.
-const PAST_FILTER = { id: 'past', label: 'Past', hint: 'Events that are over. The ones you marked, rated or noted are kept; the rest are deleted the next morning' }
+// The choice next to WHEN_FILTERS that lists the events you marked:
+// interested or not interested, rated, or with a note (see ownerMarks.js),
+// coming ones first, then those that are over. The housekeeping job deletes
+// an event once it is over unless you marked it; the marked ones stay for
+// history and, once over, are shown only here.
+const MARKED_FILTER = {
+  id: 'marked',
+  label: 'Marked',
+  hint: 'Events you marked interested or not interested, rated or wrote a note on, including those that are over',
+}
 
 // The choices on top of the Places list; one is selected (see placeFilters.js).
 const PLACE_FILTER_BUTTONS = [
@@ -1814,15 +1820,15 @@ function App() {
     () => datedEvents.filter(({ status }) => status.phase !== 'ended'),
     [datedEvents]
   )
-  // Events that are over, most recently ended first. Only the Past filter
-  // shows them.
-  const pastEvents = useMemo(() => (
+  // Events that are over and that you marked, most recently ended first.
+  // Only the Marked filter shows them.
+  const pastMarkedEvents = useMemo(() => (
     datedEvents
-      .filter(({ status }) => status.phase === 'ended')
+      .filter(({ event, status }) => status.phase === 'ended' && ownerMark(event))
       .filter(({ event }) => !query || matchesEventSearch(event, query))
       .sort((a, b) => (b.status.end || '').localeCompare(a.status.end || ''))
   ), [datedEvents, query])
-  const showingPast = whenFilter === PAST_FILTER.id
+  const showingMarked = whenFilter === MARKED_FILTER.id
   const filteredEvents = useMemo(() => {
     const result = liveEvents.filter(({ event }) => !query || matchesEventSearch(event, query))
     const rank = (status) => (status.phase === 'open' ? 0 : 1)
@@ -1837,25 +1843,29 @@ function App() {
   // The Events page narrows its list further by time ("Ending soon", ...).
   // The calendar above it is not narrowed this way: it is a time view itself.
   const activeWhen = WHEN_FILTERS.find(f => f.id === whenFilter) || WHEN_FILTERS[0]
+  const markedEvents = useMemo(() => [
+    ...filteredEvents.filter(({ event }) => ownerMark(event)),
+    ...pastMarkedEvents,
+  ], [filteredEvents, pastMarkedEvents])
   const listedEvents = useMemo(
-    () => (showingPast
-      ? pastEvents
+    () => (showingMarked
+      ? markedEvents
       : filteredEvents.filter(({ event, status }) => activeWhen.test(status, event))),
-    [showingPast, pastEvents, filteredEvents, activeWhen]
+    [showingMarked, markedEvents, filteredEvents, activeWhen]
   )
   const whenCounts = useMemo(() => ({
     ...Object.fromEntries(WHEN_FILTERS.map(f => [
       f.id,
       filteredEvents.filter(({ event, status }) => f.test(status, event)).length,
     ])),
-    [PAST_FILTER.id]: pastEvents.length,
-  }), [filteredEvents, pastEvents])
+    [MARKED_FILTER.id]: markedEvents.length,
+  }), [filteredEvents, markedEvents])
 
-  // What the calendar marks, narrowed by the search: the events that are not
-  // over, or, under the Past filter, the past ones as well.
+  // What the calendar marks: the events that are not over, narrowed by the
+  // search. It marks nothing before today (see EventCalendar).
   const calendarEvents = useMemo(
-    () => (showingPast ? [...pastEvents, ...filteredEvents] : filteredEvents).map(({ event }) => event),
-    [showingPast, pastEvents, filteredEvents]
+    () => filteredEvents.map(({ event }) => event),
+    [filteredEvents]
   )
 
   // Sources, best rated first.
@@ -2635,7 +2645,7 @@ function App() {
                 <EventCalendar events={calendarEvents} today={today} />
 
                 <div className="when-filters" role="group" aria-label="Filter events by time">
-                  {[...WHEN_FILTERS, PAST_FILTER].map(({ id, label, hint }) => (
+                  {[...WHEN_FILTERS, MARKED_FILTER].map(({ id, label, hint }) => (
                     <button
                       key={id}
                       className={`when-filter ${whenFilter === id ? 'active' : ''}`}
@@ -2651,8 +2661,8 @@ function App() {
                 {listedEvents.length > 0 ? renderEventList(listedEvents) : (
                   <div className="empty-state">
                     <div className="icon">📅</div>
-                    <p>{showingPast
-                      ? 'No past events kept'
+                    <p>{showingMarked
+                      ? 'No marked events'
                       : liveEvents.length > 0 ? 'No events match this filter' : 'No events yet'}</p>
                   </div>
                 )}

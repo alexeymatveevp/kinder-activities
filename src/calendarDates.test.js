@@ -40,28 +40,39 @@ test('a one-day event marks its day', () => {
     [{ date: '2026-12-04', mark: 'day' }])
 })
 
-test('a short run marks every day', () => {
+test('two days in a row mark both days', () => {
   const marks = eventDayMarks({ startDate: '2026-12-12', endDate: '2026-12-13' })
   assert.deepEqual(dates(marks), ['2026-12-12', '2026-12-13'])
   assert.ok(marks.every((m) => m.mark === 'day'))
-  // Exactly at the limit still marks every day.
-  assert.equal(eventDayMarks({ startDate: '2026-12-01', endDate: '2026-12-14' }).length, 14)
 })
 
-test('a long run marks only its first and last day', () => {
-  assert.deepEqual(eventDayMarks({ startDate: '2026-11-13', endDate: '2027-01-10' }), [
-    { date: '2026-11-13', mark: 'start' },
-    { date: '2027-01-10', mark: 'end' },
+test('three days in a row or more mark only the first and last day', () => {
+  assert.deepEqual(eventDayMarks({ startDate: '2026-12-04', endDate: '2026-12-06' }), [
+    { date: '2026-12-04', mark: 'start', from: '2026-12-04', to: '2026-12-06', last: true },
+    { date: '2026-12-06', mark: 'end', from: '2026-12-04', to: '2026-12-06', last: true },
   ])
-  assert.equal(eventDayMarks({ startDate: '2026-12-01', endDate: '2026-12-15' }).length, 2)
+  assert.deepEqual(dates(eventDayMarks({ startDate: '2026-11-13', endDate: '2027-01-10' })),
+    ['2026-11-13', '2027-01-10'])
 })
 
-test('individual days are marked one by one', () => {
-  const marks = eventDayMarks({
+test('individual days: single days and pairs one by one, longer runs by their ends', () => {
+  const pairs = eventDayMarks({
     startDate: '2026-12-05', endDate: '2026-12-13',
     dates: ['2026-12-05', '2026-12-06', '2026-12-12', '2026-12-13'],
   })
-  assert.deepEqual(dates(marks), ['2026-12-05', '2026-12-06', '2026-12-12', '2026-12-13'])
+  assert.deepEqual(dates(pairs), ['2026-12-05', '2026-12-06', '2026-12-12', '2026-12-13'])
+  assert.ok(pairs.every((m) => m.mark === 'day'))
+
+  // 4 to 6 and 8 to 13 December: two runs, each marked at its ends.
+  const runs = eventDayMarks({
+    startDate: '2026-12-04', endDate: '2026-12-13',
+    dates: ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-08', '2026-12-09',
+      '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'],
+  })
+  assert.deepEqual(runs.map((m) => [m.date, m.mark, m.last]), [
+    ['2026-12-04', 'start', false], ['2026-12-06', 'end', false],
+    ['2026-12-08', 'start', true], ['2026-12-13', 'end', true],
+  ])
 })
 
 test('an event with no announced end marks its start only', () => {
@@ -89,4 +100,11 @@ test('eventsByDay groups several events on the same day', () => {
   const days = eventsByDay([baby, train, season])
   assert.deepEqual([...days.keys()].sort(), ['2026-12-05', '2026-12-06'])
   assert.deepEqual(days.get('2026-12-06').map((e) => e.event.id), [1, 2])
+})
+
+test('eventsByDay leaves the days before `from` empty', () => {
+  const rink = { id: 1, startDate: '2026-11-13', endDate: '2027-01-10' }
+  const fair = { id: 2, startDate: '2026-12-12', endDate: '2026-12-13' }
+  const days = eventsByDay([rink, fair], '2026-12-13')
+  assert.deepEqual([...days.keys()].sort(), ['2026-12-13', '2027-01-10'])
 })

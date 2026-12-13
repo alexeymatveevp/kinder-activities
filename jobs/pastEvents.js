@@ -7,24 +7,19 @@
 // timeStatus() and never end.
 
 import { timeStatus } from '../src/timeStatus.js'
+import { ownerMark } from '../src/ownerMarks.js'
 
-// Why an event that is long over is still kept, or null when nothing speaks
-// for keeping it. Everything here is the owner's own judgement, which is the
+// Why an event that is over is still kept, or null when nothing speaks for
+// keeping it: the owner's own mark (see src/ownerMarks.js), which is the
 // point of keeping the row.
-export function keepReason(event) {
-  if (event.notInterested) return 'not interested'
-  if (event.interested) return 'interested'
-  if (event.userRating != null) return 'rated'
-  if (event.userComment && event.userComment.trim()) return 'has a note'
-  return null
-}
+export const keepReason = ownerMark
 
 // Splits the events that are over on `today` (their last day was yesterday or
 // earlier) into those that may be deleted (`remove`) and those spared because
 // the owner left a mark on them (`spared`, each with its reason). There is no
 // grace period: the owner has no use for an event once it is over (decided on
 // 2026-12-13). The spared ones stay for history; the app lists them only
-// under the Past filter.
+// under the Marked filter.
 export function findPastEvents(events, today) {
   const remove = []
   const spared = []
