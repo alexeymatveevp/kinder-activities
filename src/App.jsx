@@ -49,6 +49,12 @@ const WHEN_FILTERS = [
   },
 ]
 
+// The one choice next to WHEN_FILTERS that lists events which are over. The
+// housekeeping job deletes an event once it is over unless you marked it
+// (interested, not interested, a rating or a note); those stay, for history,
+// and are shown only here.
+const PAST_FILTER = { id: 'past', label: 'Past', hint: 'Events that are over. The ones you marked, rated or noted are kept; the rest are deleted the next morning' }
+
 // The choices on top of the Places list; one is selected (see placeFilters.js).
 const PLACE_FILTER_BUTTONS = [
   { id: 'near', label: `🚗 Up to ${NEAR_MINUTES} min`, hint: `Places within ${NEAR_MINUTES} minutes by car, or with no drive time known` },
@@ -1800,11 +1806,23 @@ function App() {
   // yearly season never ends: it rolls forward). On now comes first, then
   // upcoming by start date.
   const today = todayInBerlin()
-  const liveEvents = useMemo(() => (
-    events
-      .map(event => ({ event, status: timeStatus(event, today) }))
-      .filter(({ status }) => status.phase !== 'ended')
-  ), [events, today])
+  const datedEvents = useMemo(
+    () => events.map(event => ({ event, status: timeStatus(event, today) })),
+    [events, today]
+  )
+  const liveEvents = useMemo(
+    () => datedEvents.filter(({ status }) => status.phase !== 'ended'),
+    [datedEvents]
+  )
+  // Events that are over, most recently ended first. Only the Past filter
+  // shows them.
+  const pastEvents = useMemo(() => (
+    datedEvents
+      .filter(({ status }) => status.phase === 'ended')
+      .filter(({ event }) => !query || matchesEventSearch(event, query))
+      .sort((a, b) => (b.status.end || '').localeCompare(a.status.end || ''))
+  ), [datedEvents, query])
+  const showingPast = whenFilter === PAST_FILTER.id
   const filteredEvents = useMemo(() => {
     const result = liveEvents.filter(({ event }) => !query || matchesEventSearch(event, query))
     const rank = (status) => (status.phase === 'open' ? 0 : 1)
@@ -1820,19 +1838,24 @@ function App() {
   // The calendar above it is not narrowed this way: it is a time view itself.
   const activeWhen = WHEN_FILTERS.find(f => f.id === whenFilter) || WHEN_FILTERS[0]
   const listedEvents = useMemo(
-    () => filteredEvents.filter(({ event, status }) => activeWhen.test(status, event)),
-    [filteredEvents, activeWhen]
+    () => (showingPast
+      ? pastEvents
+      : filteredEvents.filter(({ event, status }) => activeWhen.test(status, event))),
+    [showingPast, pastEvents, filteredEvents, activeWhen]
   )
-  const whenCounts = useMemo(() => Object.fromEntries(WHEN_FILTERS.map(f => [
-    f.id,
-    filteredEvents.filter(({ event, status }) => f.test(status, event)).length,
-  ])), [filteredEvents])
+  const whenCounts = useMemo(() => ({
+    ...Object.fromEntries(WHEN_FILTERS.map(f => [
+      f.id,
+      filteredEvents.filter(({ event, status }) => f.test(status, event)).length,
+    ])),
+    [PAST_FILTER.id]: pastEvents.length,
+  }), [filteredEvents, pastEvents])
 
-  // What the calendar marks: every event, including ones already over this
-  // month, narrowed by the search.
+  // What the calendar marks, narrowed by the search: the events that are not
+  // over, or, under the Past filter, the past ones as well.
   const calendarEvents = useMemo(
-    () => events.filter(e => !query || matchesEventSearch(e, query)),
-    [events, query]
+    () => (showingPast ? [...pastEvents, ...filteredEvents] : filteredEvents).map(({ event }) => event),
+    [showingPast, pastEvents, filteredEvents]
   )
 
   // Sources, best rated first.
@@ -2612,7 +2635,7 @@ function App() {
                 <EventCalendar events={calendarEvents} today={today} />
 
                 <div className="when-filters" role="group" aria-label="Filter events by time">
-                  {WHEN_FILTERS.map(({ id, label, hint }) => (
+                  {[...WHEN_FILTERS, PAST_FILTER].map(({ id, label, hint }) => (
                     <button
                       key={id}
                       className={`when-filter ${whenFilter === id ? 'active' : ''}`}
@@ -2628,7 +2651,9 @@ function App() {
                 {listedEvents.length > 0 ? renderEventList(listedEvents) : (
                   <div className="empty-state">
                     <div className="icon">📅</div>
-                    <p>{liveEvents.length > 0 ? 'No events match this filter' : 'No events yet'}</p>
+                    <p>{showingPast
+                      ? 'No past events kept'
+                      : liveEvents.length > 0 ? 'No events match this filter' : 'No events yet'}</p>
                   </div>
                 )}
               </>

@@ -1,7 +1,7 @@
 // Run with: npm test   (node --test)
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { findPastEvents, keepReason, KEEP_DAYS_AFTER_END } from './pastEvents.js'
+import { findPastEvents, keepReason } from './pastEvents.js'
 
 const TODAY = '2026-12-20'
 let nextId = 1
@@ -11,17 +11,16 @@ const event = (fields) => ({
 })
 const ids = (events) => events.map((e) => e.id)
 
-test('an event that ended more than 14 days ago is removed', () => {
+test('an event that ended weeks ago is removed', () => {
   const old = event({ startDate: '2026-12-01', endDate: '2026-12-05' })
   assert.deepEqual(ids(findPastEvents([old], TODAY).remove), [old.id])
 })
 
-test('the 14 days are counted from the last day', () => {
-  // Ended 6 December: 14 days later is 20 December, still kept; 21 December is not.
-  const e = event({ startDate: '2026-12-06', endDate: '2026-12-06' })
-  assert.equal(KEEP_DAYS_AFTER_END, 14)
-  assert.equal(findPastEvents([e], '2026-12-20').remove.length, 0)
-  assert.equal(findPastEvents([e], '2026-12-21').remove.length, 1)
+test('an event is removed the day after its last day, not on it', () => {
+  // Last day 6 December: still on that day, gone on 7 December.
+  const e = event({ startDate: '2026-12-04', endDate: '2026-12-06' })
+  assert.equal(findPastEvents([e], '2026-12-06').remove.length, 0)
+  assert.equal(findPastEvents([e], '2026-12-07').remove.length, 1)
 })
 
 test('events that are on, coming, or without an end are kept', () => {

@@ -1,8 +1,8 @@
-// Housekeeping: deletes events that are long over.
+// Housekeeping: deletes events that are over.
 //
-// An event goes when it ended more than 14 days ago, unless the owner left a
-// mark on it: "not interested", a star rating or a note. Those are kept for
-// good (see pastEvents.js for the rule).
+// An event goes the day after its last day, unless the owner left a mark on
+// it: "interested", "not interested", a star rating or a note. Those are kept
+// for good (see pastEvents.js for the rule).
 //
 // By hand:   npm run housekeeping            lists what would be deleted
 //            npm run housekeeping -- --apply deletes it
@@ -11,7 +11,7 @@
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { deleteEventsByIds, listAllEvents, pool, todayISO } from '../node-server/db.js';
-import { findPastEvents, KEEP_DAYS_AFTER_END } from './pastEvents.js';
+import { findPastEvents } from './pastEvents.js';
 
 // A run that would delete more than this stops and deletes nothing: that many
 // at once means something is wrong (a bad date import, a wrong clock), and a
@@ -28,7 +28,7 @@ export async function housekeepEvents({ apply = false, log = console.log } = {})
 
   log(
     `${prefix} ${remove.length} past event(s) to delete, ` +
-    `${spared.length} spared because of the owner's mark (ended more than ${KEEP_DAYS_AFTER_END} days before ${today}).`,
+    `${spared.length} spared because of the owner's mark (over before ${today}).`,
   );
   if (remove.length > MAX_DELETES_PER_RUN) {
     log(`${prefix} more than ${MAX_DELETES_PER_RUN} events would be deleted. Nothing was deleted; look at them first.`);

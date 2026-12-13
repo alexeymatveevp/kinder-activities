@@ -6,11 +6,7 @@
 // kind this job can touch. Seasons that repeat every year are rolled forward by
 // timeStatus() and never end.
 
-import { timeStatus, daysBetween } from '../src/timeStatus.js'
-
-// An event is deleted only when it ended more than this many days ago. Until
-// then it stays, so the calendar and the owner can still look back at it.
-export const KEEP_DAYS_AFTER_END = 14
+import { timeStatus } from '../src/timeStatus.js'
 
 // Why an event that is long over is still kept, or null when nothing speaks
 // for keeping it. Everything here is the owner's own judgement, which is the
@@ -23,16 +19,18 @@ export function keepReason(event) {
   return null
 }
 
-// Splits the events that ended more than KEEP_DAYS_AFTER_END days before
-// `today` into those that may be deleted (`remove`) and those spared because
-// the owner left a mark on them (`spared`, each with its reason).
+// Splits the events that are over on `today` (their last day was yesterday or
+// earlier) into those that may be deleted (`remove`) and those spared because
+// the owner left a mark on them (`spared`, each with its reason). There is no
+// grace period: the owner has no use for an event once it is over (decided on
+// 2026-12-13). The spared ones stay for history; the app lists them only
+// under the Past filter.
 export function findPastEvents(events, today) {
   const remove = []
   const spared = []
   for (const event of events) {
     const status = timeStatus(event, today)
-    if (status.phase !== 'ended' || !status.end) continue
-    if (daysBetween(status.end, today) <= KEEP_DAYS_AFTER_END) continue
+    if (status.phase !== 'ended') continue
     const reason = keepReason(event)
     if (reason) spared.push({ event, reason })
     else remove.push(event)
