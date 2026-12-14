@@ -10,7 +10,7 @@ Read the sources stored in the app, collect the events they list for a time wind
 Four parts, kept apart on purpose:
 
 1. **Collect** is mechanical. A script reads the sources and returns compact rows. Do not read source pages yourself when the script can: a calendar lists hundreds of entries, and reading them as raw pages costs far more than reading rows.
-2. **Filter** is judgement, and for now a narrow one: is it still ahead, can one still take part, is it suitable for children. **Taste is not applied yet.** The owner is still writing down what they like; until that exists, do not rank, favour or drop anything because of the taste and topic sections of `RESEARCH_CRITERIA.md`.
+2. **Filter** is judgement, and for now a narrow one: is it still ahead, can one still take part, is it suitable for children. **Taste is not applied here.** It is a separate step after the scout, the `judge-events` skill, which reads [TASTE.md](../../../TASTE.md). Do not rank, favour or drop anything for taste in this skill.
 3. **Add details** is mechanical: a script opens the source page of each event that passed the filter and takes the link to the organiser's own website.
 4. **Publish** is mechanical too. A script checks your filtered list, stores the events through the API and writes the report.
 
@@ -20,7 +20,7 @@ What gets stored is what the **source** says. It was not confirmed on the organi
 
 ## Before starting
 
-- Read sections 2 and 3 of `RESEARCH_CRITERIA.md` (what counts as an event, the area, the children's ages). Sections 6 and 7 are taste and are not used.
+- Read sections 2 and 3 of `RESEARCH_CRITERIA.md` (what counts as an event, the area, the children's ages). Taste is in `TASTE.md` and is the judge's job, not this skill's.
 - Settle the **window**. Use what the owner said ("this weekend", "December"). If they gave none, take today plus 14 days and say so. A weekend is about 150 rows and two weeks about 300.
 - Find the **API address**. The live one is in `deploy/SERVER.local.md` (not in git). Against the dev database it is `http://localhost:3002/api`. Use the live one unless the owner says otherwise.
 - Pick a scratch folder for the working files (`rows.jsonl`, `curated.json`).
@@ -180,8 +180,10 @@ Add `--dry-run` to see the outcome and the report without writing to the app.
 
 Then tell the owner, in a few lines: the window, how many events were added, how many were left out for age, what went wrong with a source, and where the report is. Do not repeat the list; it is in the app under Events, filter "New".
 
+Then run the **judge** (`judge-events` skill) on the new events, unless the owner asked for the scout alone. It marks the ones that do not fit the owner's taste; they stay in the app under the "Judged out" filter.
+
 ## Afterwards
 
 - **A wrong entry**: the owner removes it in the app. It stays on record as removed, and later runs skip it.
 - **Confirming an event** the owner cares about: open the organiser's own page, correct the entry with `PATCH <api>/events/<id>` (date, time, place, age, price; `url` becomes the organiser's page) and set `checkedAt` to today. If the organiser contradicts the source, the organiser wins.
-- **Taste feedback** ("no theatre for 6+"): do not build it into the filter on your own. Offer to record it in `RESEARCH_CRITERIA.md`; the taste filter comes later and will read that file.
+- **Taste feedback** ("no theatre for 6+"): do not build it into this filter. Offer to record it in `TASTE.md`, which the judge reads.

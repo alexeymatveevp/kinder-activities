@@ -55,6 +55,19 @@ const WHEN_FILTERS = [
 // coming ones first, then those that are over. The housekeeping job deletes
 // an event once it is over unless you marked it; the marked ones stay for
 // history and, once over, are shown only here.
+// The choice that lists the events the judge marked as not matching your taste
+// (TASTE.md, the judge-events skill). They are hidden from every other list
+// and from the calendar until you press Interested on one, which tells the
+// judge it was wrong and brings the event back.
+const JUDGED_FILTER = {
+  id: 'judged-out',
+  label: 'Judged out',
+  hint: 'Events the judge thinks do not match your taste. Press Interested on any it got wrong',
+}
+
+// Judged out and not rescued by the owner: hidden from the lists.
+const isJudgedOut = (event) => event.judgeVerdict === 'out' && !event.interested
+
 const MARKED_FILTER = {
   id: 'marked',
   label: 'Marked',
@@ -1437,6 +1450,16 @@ function EventCard({ event, status, today, onRemove, onInterested, onNotInterest
             📝 {event.userComment}
           </span>
         )}
+        {event.judgeVerdict === 'out' && (
+          <span
+            className="activity-list-item__judge-note"
+            title={event.interested
+              ? 'The judge marked this out; you marked it interested, so it is back in the lists'
+              : 'Hidden by the judge as not your taste. Press Interested if it got this wrong'}
+          >
+            ⚖️ {event.interested ? 'Judge was wrong: ' : 'Judged out: '}{event.judgeReason}
+          </span>
+        )}
         {sourceUrls.length > 0 && (
           <span className="activity-list-item__found-on">
             Found on
@@ -1816,8 +1839,10 @@ function App() {
     () => events.map(event => ({ event, status: timeStatus(event, today) })),
     [events, today]
   )
+  // Events that are not over and that the judge did not mark out. Those the
+  // judge marked out are only under the Judged out filter.
   const liveEvents = useMemo(
-    () => datedEvents.filter(({ status }) => status.phase !== 'ended'),
+    () => datedEvents.filter(({ event, status }) => status.phase !== 'ended' && !isJudgedOut(event)),
     [datedEvents]
   )
   // Events that are over and that you marked, most recently ended first.
@@ -1829,6 +1854,16 @@ function App() {
       .sort((a, b) => (b.status.end || '').localeCompare(a.status.end || ''))
   ), [datedEvents, query])
   const showingMarked = whenFilter === MARKED_FILTER.id
+  // Events the judge marked out and that are not over, by start date,
+  // including those you since marked interested, so the judge's misses stay
+  // visible here.
+  const judgedOutEvents = useMemo(() => (
+    datedEvents
+      .filter(({ event, status }) => status.phase !== 'ended' && event.judgeVerdict === 'out')
+      .filter(({ event }) => !query || matchesEventSearch(event, query))
+      .sort((a, b) => (a.status.start || '').localeCompare(b.status.start || ''))
+  ), [datedEvents, query])
+  const showingJudged = whenFilter === JUDGED_FILTER.id
   const filteredEvents = useMemo(() => {
     const result = liveEvents.filter(({ event }) => !query || matchesEventSearch(event, query))
     const rank = (status) => (status.phase === 'open' ? 0 : 1)
@@ -1850,8 +1885,10 @@ function App() {
   const listedEvents = useMemo(
     () => (showingMarked
       ? markedEvents
-      : filteredEvents.filter(({ event, status }) => activeWhen.test(status, event))),
-    [showingMarked, markedEvents, filteredEvents, activeWhen]
+      : showingJudged
+        ? judgedOutEvents
+        : filteredEvents.filter(({ event, status }) => activeWhen.test(status, event))),
+    [showingMarked, markedEvents, showingJudged, judgedOutEvents, filteredEvents, activeWhen]
   )
   const whenCounts = useMemo(() => ({
     ...Object.fromEntries(WHEN_FILTERS.map(f => [
@@ -1859,7 +1896,8 @@ function App() {
       filteredEvents.filter(({ event, status }) => f.test(status, event)).length,
     ])),
     [MARKED_FILTER.id]: markedEvents.length,
-  }), [filteredEvents, markedEvents])
+    [JUDGED_FILTER.id]: judgedOutEvents.length,
+  }), [filteredEvents, markedEvents, judgedOutEvents])
 
   // What the calendar marks: the events that are not over, narrowed by the
   // search. It marks nothing before today (see EventCalendar).
@@ -2645,7 +2683,7 @@ function App() {
                 <EventCalendar events={calendarEvents} today={today} />
 
                 <div className="when-filters" role="group" aria-label="Filter events by time">
-                  {[...WHEN_FILTERS, MARKED_FILTER].map(({ id, label, hint }) => (
+                  {[...WHEN_FILTERS, MARKED_FILTER, JUDGED_FILTER].map(({ id, label, hint }) => (
                     <button
                       key={id}
                       className={`when-filter ${whenFilter === id ? 'active' : ''}`}
@@ -2663,6 +2701,8 @@ function App() {
                     <div className="icon">📅</div>
                     <p>{showingMarked
                       ? 'No marked events'
+                      : showingJudged
+                        ? 'The judge has marked nothing out'
                       : liveEvents.length > 0 ? 'No events match this filter' : 'No events yet'}</p>
                   </div>
                 )}

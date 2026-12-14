@@ -8,12 +8,15 @@ Read this file first. It says where everything is written down and which rules a
 
 | If you need to know | Read |
 |---|---|
-| What belongs in the app: what counts as a place, an event, a source or a useful link, the area, the owner's taste, what to record | [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md) |
+| What belongs in the app: what counts as a place, an event, a source or a useful link, the area, what to record | [RESEARCH_CRITERIA.md](RESEARCH_CRITERIA.md) |
+| What the owner likes and does not like, and the rules the judge applies | [TASTE.md](TASTE.md) |
 | Tables and columns, API routes, migrations, the crawl and analyse pipeline, the Telegram bot | [DATA_FLOW.md](DATA_FLOW.md) |
 | Setup, environment variables, npm scripts | [README.md](README.md) |
 | The server: where things are, how a version gets deployed, logs, backup and rollback | [deploy/README.md](deploy/README.md) |
 | The server's address, the login, the live URLs | `deploy/SERVER.local.md` (not in git; present on the owner's machine) |
 | How to find events in the sources (the scout skill) | [.claude/skills/scout-events/SKILL.md](.claude/skills/scout-events/SKILL.md) |
+| How new events are judged against the owner's taste (the judge skill, run after the scout) | [.claude/skills/judge-events/SKILL.md](.claude/skills/judge-events/SKILL.md) |
+| How the judge learns from the owner's marks (run before scout and judge, from time to time) | [.claude/skills/improve-judge/SKILL.md](.claude/skills/improve-judge/SKILL.md) |
 | How time frames were meant to look in the app | [docs/sketches/2026-11-30-time-frames.html](docs/sketches/2026-11-30-time-frames.html) |
 | What each schema change did | the header comment of each file in [db/migrations/](db/migrations/) |
 
@@ -83,4 +86,4 @@ The dev database is `kinder_activities_dev` (`postgresql://localhost:5432/kinder
 - The Telegram bot has not been run since the split into places, events and sources. It compiles; treat it as untested.
 - Events can only be created through the API. The app shows, rates and removes them but has no form to add one.
 - Sources cannot be created directly or linked to a place yet (`sources.placeId` exists, nothing sets it). The same goes for the `watched` flag on places.
-- The scout is a first version: the `scout-events` skill collects events from the sources and stores the ones suitable for children, marked as new and not confirmed. It applies no taste filter yet. A resolver that removes duplicate places does not exist. The old keyword-search pipeline (SerpAPI) was removed, so nothing searches the web for new sources or places.
+- The scout is a first version: the `scout-events` skill collects events from the sources and stores the ones suitable for children, marked as new and not confirmed. Taste is a separate step, the `judge-events` skill, which marks events that do not fit [TASTE.md](TASTE.md) as judged out; its rules come from few marks so far (2026-12-14). A resolver that removes duplicate places does not exist. The old keyword-search pipeline (SerpAPI) was removed, so nothing searches the web for new sources or places.

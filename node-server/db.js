@@ -434,6 +434,7 @@ function rowToEvent(row) {
     'description', 'url', 'locationText', 'googleMapsLink', 'timeNote', 'prepareFrom',
     'prepareNote', 'ageNote', 'price', 'bookingNote', 'checkedAt',
     'userComment', 'rejectedAt', 'placeName', 'seenAt',
+    'judgeVerdict', 'judgeReason', 'judgedAt',
   ]) {
     if (row[field]) event[field] = row[field];
   }
@@ -612,6 +613,18 @@ export async function clearEventInterested(id) {
   const { rowCount } = await pool.query(
     'UPDATE events SET "interested" = FALSE, "userComment" = NULL WHERE "id" = $1',
     [id],
+  );
+  return rowCount ? getEventById(id) : null;
+}
+
+// Records the judge's verdict on an event: 'keep' or 'out' against the
+// owner's taste (TASTE.md), with a one-sentence reason and the day. Only the
+// judge's own columns change, not "lastUpdated": the event itself did not.
+// A null verdict clears it, so the event is judged again on the next run.
+export async function setEventJudgement(id, { verdict, reason = null }) {
+  const { rowCount } = await pool.query(
+    `UPDATE events SET "judgeVerdict" = $1, "judgeReason" = $2, "judgedAt" = $3 WHERE "id" = $4`,
+    [verdict, verdict ? reason : null, verdict ? todayISO() : null, id],
   );
   return rowCount ? getEventById(id) : null;
 }

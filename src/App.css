@@ -2771,6 +2771,14 @@ a.event-calendar__popup-title:hover {
   overflow-wrap: anywhere;
 }
 
+/* The judge's reason for marking an event out of the owner's taste. */
+.activity-list-item__judge-note {
+  font-size: 0.82rem;
+  font-style: italic;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* Green and red now mean "marked", so hovering an event's action buttons is
    only a neutral darkening. */
 .activity-list-item__actions .activity-list-item__restore:not(.activity-list-item__restore--interested):not(.activity-list-item__restore--not-interested):hover {

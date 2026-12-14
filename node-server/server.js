@@ -38,6 +38,7 @@ import {
   setEventNotInterested,
   clearEventNotInterested,
   setEventInterested,
+  setEventJudgement,
   clearEventInterested,
   markEventSeen,
 } from './db.js';
@@ -750,6 +751,26 @@ app.post('/api/events/:id/not-interested', route('mark event as not interesting'
 // The owner changed their mind: clears the flag, its reasons and its note.
 app.delete('/api/events/:id/not-interested', route('clear lack of interest in event', async (req, res) => {
   const event = await clearEventNotInterested(parseId(req.params.id));
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
+}));
+
+// The judge's verdict: body { verdict: 'keep' | 'out', reason }. Written by
+// the judge skill after a scout run; the app hides events judged out from its
+// lists and shows them under the "Judged out" filter. DELETE clears it.
+app.post('/api/events/:id/judge', route('record judge verdict', async (req, res) => {
+  const body = req.body || {};
+  if (!['keep', 'out'].includes(body.verdict)) throw new HttpError(400, "verdict must be 'keep' or 'out'");
+  const reason = cleanText(body.reason);
+  if (body.verdict === 'out' && !reason) throw new HttpError(400, 'A verdict of out needs a reason');
+  if (reason && reason.length > 500) throw new HttpError(400, 'Reason is too long (500 characters at most)');
+  const event = await setEventJudgement(parseId(req.params.id), { verdict: body.verdict, reason });
+  if (!event) throw new HttpError(404, 'Event not found');
+  res.json({ success: true, event });
+}));
+
+app.delete('/api/events/:id/judge', route('clear judge verdict', async (req, res) => {
+  const event = await setEventJudgement(parseId(req.params.id), { verdict: null });
   if (!event) throw new HttpError(404, 'Event not found');
   res.json({ success: true, event });
 }));

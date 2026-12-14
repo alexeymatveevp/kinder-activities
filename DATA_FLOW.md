@@ -70,6 +70,7 @@ The Python services never create or alter tables. `server/db_service.py` checks 
 | `008_event_not_interested.sql` | Adds `events.notInterested` |
 | `009_event_not_interested_reasons.sql` | Adds `events.notInterestedReasons` |
 | `010_event_interested.sql` | Adds `events.interested` |
+| `011_event_judge.sql` | Adds `events.judgeVerdict`, `judgeReason`, `judgedAt` |
 
 Identifiers are camelCase and double-quoted everywhere, matching the JSON served to the frontend.
 
@@ -106,6 +107,7 @@ An event may belong to a place (`placeId`) or stand alone. A place's season, suc
 | `sourceUrls` | Every source page the event was found on, the most detailed first. The app lists them under the event as "Found on" links |
 | `interested` | The owner pressed "Interested": the event stays in the list, marked (the button turns green). An optional note typed in the pop-up is saved in `userComment`. Pressing it again edits the note, and "No longer interested" clears the flag and the note. It excludes `notInterested`: setting one clears the other, together with the note that came with it. Kept to learn the owner's taste for events |
 | `notInterested`, `notInterestedReasons` | The owner pressed "Not interested": the event stays in the list, marked (the button turns red). The reasons are ids of the quick buttons in the pop-up (`src/notInterestedReasons.js`: far, age, timing, not-event, details); the list may be empty. A free-text note typed in the pop-up is saved in `userComment`. "Interested after all" clears the flag, the reasons and the note. It excludes `interested`: setting one clears the other. Removing the event is a separate step (`status = 'rejected'`), and restoring a removed event clears the flag. Older rows may be both removed and marked. All of it is kept to learn the owner's taste for events |
+| `judgeVerdict`, `judgeReason`, `judgedAt` | The judge's verdict on the event against the owner's taste ([TASTE.md](TASTE.md)): `keep` or `out`, a one-sentence reason and the day. Written only by the judge (`judge-events` skill) after a scout run; empty means not judged yet. An event judged `out` is not removed: the app hides it from the lists and the calendar and shows it under the **Judged out** filter. Pressing Interested on it brings it back; that pair (out and interested) is a judge miss, read on the next judge run to correct TASTE.md |
 | `seenAt` | The day the owner first opened the event. Empty means **new**: the app marks it and offers a "New" filter. Opening the event's link, or clicking the mark, sets it |
 | `userRating`, `userComment`, `status`, `rejectedAt`, `createdAt`, `lastUpdated` | As for places |
 
@@ -175,6 +177,8 @@ All routes are under `/api`. Rows are addressed by numeric `id`.
 | `DELETE /events/:id/interested` | Clear `interested` and the note |
 | `POST /events/:id/not-interested` | Set `notInterested`, clear `interested`; the event stays in the list. Body, all optional: `{ reasons: [ids], note }`; unknown reason ids are refused. Sending it again changes them |
 | `DELETE /events/:id/not-interested` | Clear `notInterested`, the reasons and the note |
+| `POST /events/:id/judge` | The judge's verdict. Body: `{ verdict: 'keep' \| 'out', reason }`; an `out` needs a reason. Sets `judgedAt` to today and leaves `lastUpdated` alone |
+| `DELETE /events/:id/judge` | Clear the verdict, so the next judge run judges the event again |
 | `POST /events/:id/seen` | The owner opened the event; it stops being new |
 
 The API has no authentication.
