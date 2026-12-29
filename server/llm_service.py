@@ -18,6 +18,7 @@ CATEGORIES = [
     "theater",
     "swimming",
     "climbing",
+    "winter",
     "park",
     "cafe",
     "festival",
@@ -76,7 +77,7 @@ def analyse_content(url: str, content: str) -> AnalysisResult:
 
 Extract the following information from the provided website content:
 
-1. **category**: Choose ONE from: {", ".join(CATEGORIES)}
+1. **category**: Choose ONE from: {", ".join(CATEGORIES)}. Use "winter" for skiing, snowboarding, sledding, ice skating and other winter activities.
 2. **openHours**: Opening hours in format "Mon-Fri 9:00-18:00" or similar. Set to null if not found.
 3. **address**: Full address including city. Set to null if not found.
 4. **prices**: Array of {{"service": "...", "price": "..."}} objects. Include entry fees, course prices, etc. Empty array if none found.

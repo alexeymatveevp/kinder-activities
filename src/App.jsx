@@ -18,6 +18,7 @@ const CATEGORY_LABELS = {
   education: '📚 Education',
   playground: '🎠 Playground',
   festival: '🎪 Festival',
+  winter: '⛷️ Winter',
   other: '✨ Other'
 }
 
@@ -95,6 +96,7 @@ const CATEGORY_ICONS = {
   education: '📚',
   playground: '🎠',
   festival: '🎪',
+  winter: '⛷️',
   other: '✨'
 }
 
@@ -109,6 +111,7 @@ const DEFAULT_CATEGORIES = [
   'theater',
   'swimming',
   'climbing',
+  'winter',
   'park',
   'cafe',
   'festival',
