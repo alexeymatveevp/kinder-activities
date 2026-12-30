@@ -167,7 +167,7 @@ def report(prepared: dict, verdicts: list, stored: int, failed: list, dry_run: b
         f"# Judge run, {prepared['day']}",
         "",
         f"Judged {len(verdicts)} events against TASTE.md" + (" (all, again)" if prepared.get("all") else " (new ones)") + ".",
-        "Events judged out are not removed: the app hides them and lists them under the \"Judged out\" filter. "
+        "Events judged out are not removed: the app hides them and lists them under the \"Отсеянные\" (judged out) filter. "
         "Press Interested there on anything the judge got wrong.",
         "",
         f"- Kept: **{len(keep)}**",

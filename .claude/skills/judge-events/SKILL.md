@@ -7,7 +7,7 @@ description: Judge the new events in the Kinder Activities app against the owner
 
 The scout adds every event for children it finds. The judge then reads the events that have no verdict yet against [TASTE.md](../../../TASTE.md) and gives each one **keep** or **out**, with a one-sentence reason.
 
-An event judged **out** is not removed. The app hides it from its lists and the calendar and shows it under the **Judged out** filter on the Events page. When the owner presses **Interested** on one of them, that is a judge miss: the event comes back into the lists, and the next judge run uses it to correct TASTE.md.
+An event judged **out** is not removed. The app hides it from its lists and the calendar and shows it under the **Отсеянные** (judged out) filter on the Events page. When the owner presses **Interested** on one of them, that is a judge miss: the event comes back into the lists, and the next judge run uses it to correct TASTE.md.
 
 Verdicts touch only the judge's own columns (`judgeVerdict`, `judgeReason`, `judgedAt`), never the owner's marks. Writing them to the live app follows rule 13 in AGENTS.md.
 
@@ -42,7 +42,7 @@ Verdicts touch only the judge's own columns (`judgeVerdict`, `judgeReason`, `jud
    ```
 
    It refuses a verdict file that misses an event or has an "out" without a reason. Add `--dry-run` to see the result without writing to the app.
-6. **Tell the owner** in a few lines: how many were judged, kept and out, the rules that removed the most, any change you made to TASTE.md, and where the report is. Remind them that the **Judged out** filter is where to press Interested on a wrong call.
+6. **Tell the owner** in a few lines: how many were judged, kept and out, the rules that removed the most, any change you made to TASTE.md, and where the report is. Remind them that the **Отсеянные** (judged out) filter is where to press Interested on a wrong call.
 
 ## Notes
 

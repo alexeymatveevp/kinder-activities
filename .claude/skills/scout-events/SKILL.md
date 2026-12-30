@@ -180,7 +180,7 @@ Add `--dry-run` to see the outcome and the report without writing to the app.
 
 Then tell the owner, in a few lines: the window, how many events were added, how many were left out for age, what went wrong with a source, and where the report is. Do not repeat the list; it is in the app under Events, filter "New".
 
-Then run the **judge** (`judge-events` skill) on the new events, unless the owner asked for the scout alone. It marks the ones that do not fit the owner's taste; they stay in the app under the "Judged out" filter.
+Then run the **judge** (`judge-events` skill) on the new events, unless the owner asked for the scout alone. It marks the ones that do not fit the owner's taste; they stay in the app under the "Отсеянные" (judged out) filter.
 
 ## Afterwards
 

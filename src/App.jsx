@@ -7,13 +7,14 @@ import { NOT_INTERESTED_REASONS, reasonLabel } from './notInterestedReasons'
 import { ownerMark } from './ownerMarks'
 import { GOOGLE_MAPS_URL, addressToCopy, copyNow } from './copyAddress'
 import {
-  ALL_PLACES, NEAR_MINUTES, categoryCounts, isAllPlaces, isChoiceOn, passesCategory,
+  ALL_PLACES, NEAR_MINUTES, VERY_FAR_MINUTES, categoryCounts, isAllPlaces, isChoiceOn, passesCategory,
   passesPlaceFilter, placeFilterCounts, toggleChoice,
 } from './placeFilters'
 import { DEFAULT_SORT, isAscending, pressSort, sortPlaces } from './placeSort'
 import {
   DEFAULT_CATEGORIES, OTHER, categoryFromInput, categoryLabel, categoryStyle, compareCategories,
 } from './categories'
+import { reloadOnUpdate } from './reloadOnUpdate'
 import './App.css'
 
 // The four kinds of thing the app stores. They are the main filter in the
@@ -31,16 +32,16 @@ const REMOVED_TAGS = { source: 'Source', link: 'Link', event: 'Event' }
 // Filters on the Events page by where an event stands in time. `test` gets
 // the status from timeStatus() and the event.
 const WHEN_FILTERS = [
-  { id: 'all', label: 'All', hint: 'Every event that is not over', test: () => true },
-  { id: 'new', label: 'New', hint: 'Added and not opened yet', test: (s, event) => !event.seenAt },
-  { id: 'open', label: 'Open now', hint: 'Running today', test: (s) => s.phase === 'open' },
-  { id: 'ending', label: 'Ending soon', hint: 'Running, and over within two weeks', test: (s) => s.endingSoon },
-  { id: 'starting', label: 'Starting soon', hint: 'Starts within the next 30 days', test: (s) => s.startingSoon },
-  { id: 'prepare', label: 'Prepare ahead', hint: 'Something to do before it starts, such as booking', test: (s) => s.prepare != null },
+  { id: 'all', label: 'Все', hint: 'Все события, которые ещё не прошли', test: () => true },
+  { id: 'new', label: 'Новые', hint: 'Добавлены, но вы их ещё не открывали', test: (s, event) => !event.seenAt },
+  { id: 'open', label: 'Идут сейчас', hint: 'Идут сегодня', test: (s) => s.phase === 'open' },
+  { id: 'ending', label: 'Скоро закончатся', hint: 'Идут и закончатся в ближайшие две недели', test: (s) => s.endingSoon },
+  { id: 'starting', label: 'Скоро начнутся', hint: 'Начнутся в ближайшие 30 дней', test: (s) => s.startingSoon },
+  { id: 'prepare', label: 'Готовиться заранее', hint: 'Нужно что-то сделать до начала, например забронировать', test: (s) => s.prepare != null },
   {
     id: 'later',
-    label: 'Out of season',
-    hint: 'Seasons that are closed now and open more than 30 days from now',
+    label: 'Не сезон',
+    hint: 'Сезон закрыт и откроется больше чем через 30 дней',
     test: (s, event) => event.kind === 'season' && s.phase === 'upcoming' && !s.startingSoon,
   },
 ]
@@ -56,8 +57,8 @@ const WHEN_FILTERS = [
 // judge it was wrong and brings the event back.
 const JUDGED_FILTER = {
   id: 'judged-out',
-  label: 'Judged out',
-  hint: 'Events the judge thinks do not match your taste. Press Interested on any it got wrong',
+  label: 'Отсеянные',
+  hint: 'События, которые судья счёл не в вашем вкусе. Если он ошибся, нажмите Interested',
 }
 
 // Judged out and not rescued by the owner: hidden from the lists.
@@ -65,34 +66,37 @@ const isJudgedOut = (event) => event.judgeVerdict === 'out' && !event.interested
 
 const MARKED_FILTER = {
   id: 'marked',
-  label: 'Marked',
-  hint: 'Events you marked interested or not interested, rated or wrote a note on, including those that are over',
+  label: 'С отметкой',
+  hint: 'События, которые вы отметили, оценили или снабдили заметкой, в том числе прошедшие',
 }
 
-// The choices on top of the Places list, after "All" (see placeFilters.js).
+// The choices on top of the Places list, after "Все" (see placeFilters.js).
 const PLACE_FILTER_BUTTONS = [
-  { id: 'near', label: '🚗 Near', hint: `Up to ${NEAR_MINUTES} minutes by car, or with no drive time known` },
-  { id: 'distant', label: '🧭 Far', hint: `More than ${NEAR_MINUTES} minutes by car` },
-  { id: 'unvisited', label: '🆕 Not visited', hint: 'Places you have not been to yet' },
-  { id: 'visited', label: '✅ Visited', hint: 'Places you marked as already visited' },
+  { id: 'near', label: '🚗 Близко', hint: `До ${NEAR_MINUTES} минут на машине или время в пути неизвестно` },
+  { id: 'distant', label: '🧭 Далеко', hint: `Больше ${NEAR_MINUTES} минут на машине, но меньше ${VERY_FAR_MINUTES}` },
+  { id: 'veryFar', label: '🗺️ Очень далеко', hint: `${VERY_FAR_MINUTES} минут на машине или больше` },
+  { id: 'unvisited', label: '🆕 Непосещённые', hint: 'Места, где вы ещё не были' },
+  { id: 'visited', label: '✅ Посещённые', hint: 'Места, где вы уже были' },
 ]
 
 // The orders of the Places list (see placeSort.js).
 const PLACE_SORT_BUTTONS = [
-  { id: 'recent', label: 'Recent', hint: 'Most recently changed first' },
-  { id: 'distance', label: 'Distance', hint: 'By drive time, nearest first' },
-  { id: 'name', label: 'A–Z', hint: 'By name' },
-  { id: 'category', label: 'Category', hint: 'By category, then by name' },
-  { id: 'stars', label: 'Stars', hint: 'Best rated first' },
+  { id: 'recent', label: 'Недавние', hint: 'Сначала недавно изменённые' },
+  { id: 'distance', label: 'Расстояние', hint: 'По времени в пути на машине, сначала ближние' },
+  { id: 'name', label: 'А–Я', hint: 'По названию' },
+  { id: 'category', label: 'Категория', hint: 'По категории, затем по названию' },
+  { id: 'stars', label: 'Оценка', hint: 'Сначала с лучшей оценкой' },
 ]
 
 // What can be open on top of the page: every dialog, and a card's ⋮ menu.
 const POPUP_SELECTOR = '[class*="__overlay"], [role="dialog"], [role="menu"]'
 
+reloadOnUpdate(POPUP_SELECTOR)
+
 const STAR_FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'starred', label: '⭐ Starred' },
-  { id: 'unrated', label: '☆ Not starred' },
+  { id: 'all', label: 'Все' },
+  { id: 'starred', label: '⭐ С оценкой' },
+  { id: 'unrated', label: '☆ Без оценки' },
 ]
 
 function StarRating({ rating, onRate }) {
@@ -1876,7 +1880,7 @@ function App() {
     [datedEvents]
   )
   // Events that are over and that you marked, most recently ended first.
-  // Only the Marked filter shows them.
+  // Only the С отметкой (marked) filter shows them.
   const pastMarkedEvents = useMemo(() => (
     datedEvents
       .filter(({ event, status }) => status.phase === 'ended' && ownerMark(event))
@@ -2602,7 +2606,7 @@ function App() {
 
         {/* Events are not rated, so the rating filter does not apply to them. */}
         {(searching || view !== 'events') && (
-        <div className="sidebar-stars" role="group" aria-label="Filter by rating">
+        <div className="sidebar-stars" role="group" aria-label="Фильтр по оценке">
           {STAR_FILTERS.map(({ id, label }) => (
             <button
               key={id}
@@ -2620,7 +2624,7 @@ function App() {
 
         {/* Only places have a category, and a search looks through all of them. */}
         {view === 'places' && !searching && categories.length > 0 && (
-          <div className="sidebar-categories" role="group" aria-label="Filter by category">
+          <div className="sidebar-categories" role="group" aria-label="Фильтр по категории">
             {[{ category: 'all', count: categoriesShown.length }, ...categories].map(({ category, count }) => (
               <button
                 key={category}
@@ -2747,7 +2751,7 @@ function App() {
               <>
                 <EventCalendar events={calendarEvents} today={today} />
 
-                <div className="when-filters" role="group" aria-label="Filter events by time">
+                <div className="when-filters" role="group" aria-label="Фильтр событий">
                   {[...WHEN_FILTERS, MARKED_FILTER, JUDGED_FILTER].map(({ id, label, hint }) => (
                     <button
                       key={id}
@@ -2795,15 +2799,15 @@ function App() {
               </>
             ) : (
               <>
-                <div className="when-filters" role="group" aria-label="Filter places">
+                <div className="when-filters" role="group" aria-label="Фильтр мест">
                   <button
                     type="button"
                     aria-pressed={isAllPlaces(placeFilter)}
                     className={`when-filter ${isAllPlaces(placeFilter) ? 'active' : ''}`}
                     onClick={() => setPlaceFilter(ALL_PLACES)}
-                    title="Every place, near or far, visited or not"
+                    title="Все места: близкие и далёкие, посещённые и нет"
                   >
-                    All
+                    Все
                     <span className="when-filter__count">{placeCounts.all}</span>
                   </button>
                   {PLACE_FILTER_BUTTONS.map(({ id, label, hint }) => (
@@ -2820,8 +2824,8 @@ function App() {
                     </button>
                   ))}
                 </div>
-                <div className="place-sort" role="group" aria-label="Sort places">
-                  <span className="place-sort__label">Sort:</span>
+                <div className="place-sort" role="group" aria-label="Сортировка мест">
+                  <span className="place-sort__label">Сортировка:</span>
                   {PLACE_SORT_BUTTONS.map(({ id, label, hint }) => {
                     const on = placeSort.by === id
                     return (
@@ -2831,7 +2835,7 @@ function App() {
                         aria-pressed={on}
                         className={`place-sort__btn ${on ? 'active' : ''}`}
                         onClick={() => setPlaceSort(pressSort(placeSort, id))}
-                        title={on ? 'Press again to turn the order round' : hint}
+                        title={on ? 'Нажмите ещё раз, чтобы перевернуть порядок' : hint}
                       >
                         {label}{on && (isAscending(placeSort) ? ' ↑' : ' ↓')}
                       </button>

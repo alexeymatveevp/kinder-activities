@@ -83,7 +83,7 @@ bash /tmp/update-vps.sh main
 - The update makes a `pg_dump` of this app's tables into `backups/`, asks for `yes`, stops the bot and the API, switches the code, builds, migrates, starts everything and compares row counts. The app is down for a minute or two.
 - From another machine, without an interactive shell: `ssh $SERVER 'cd /root/kinder-activities && git fetch -q origin && git show origin/main:deploy/update-vps.sh > /tmp/update-vps.sh && echo yes | bash /tmp/update-vps.sh main'`.
 
-After a deploy, reload the app once in the browser. It is a PWA and may show the cached previous version on the first open.
+After a deploy, the app may show the cached previous version for a few seconds when opened, then reloads itself; an app that stays open updates when it goes to the background (`src/reloadOnUpdate.js`).
 
 ## Going back
 

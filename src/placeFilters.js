@@ -3,25 +3,30 @@ import { OTHER, compareCategories } from './categories.js'
 // The filters of the Places list. Pure logic, tested in placeFilters.test.js.
 //
 // On top of the list: how far a place is, and whether you have been there. At
-// most one choice of each pair is on, and the two pairs combine ("near" and
+// most one choice of each group is on, and the two groups combine ("near" and
 // "not visited" together). Nothing on means all places. The category filter in
 // the sidebar narrows the list further.
 
 // A place is "near" when the drive takes at most this many minutes.
 export const NEAR_MINUTES = 30
 
-// Near and distant are decided by the drive alone. A place whose drive time is
-// not known counts as near.
-export function isDistant(place) {
-  return place.drivingMinutes != null && place.drivingMinutes > NEAR_MINUTES
+// A place is "very far" when the drive takes at least this many minutes.
+export const VERY_FAR_MINUTES = 90
+
+// 'near', 'distant' or 'veryFar', by the drive alone, so every place is in
+// exactly one of them. A place whose drive time is not known counts as near.
+export function distanceOf({ drivingMinutes }) {
+  if (drivingMinutes == null || drivingMinutes <= NEAR_MINUTES) return 'near'
+  return drivingMinutes < VERY_FAR_MINUTES ? 'distant' : 'veryFar'
 }
 
-// Each choice, and the pair it belongs to.
+// Each choice, and the group it belongs to.
 const CHOICES = {
-  near: { pair: 'distance', test: (place) => !isDistant(place) },
-  distant: { pair: 'distance', test: isDistant },
-  unvisited: { pair: 'visit', test: (place) => !place.visited },
-  visited: { pair: 'visit', test: (place) => !!place.visited },
+  near: { group: 'distance', test: (place) => distanceOf(place) === 'near' },
+  distant: { group: 'distance', test: (place) => distanceOf(place) === 'distant' },
+  veryFar: { group: 'distance', test: (place) => distanceOf(place) === 'veryFar' },
+  unvisited: { group: 'visit', test: (place) => !place.visited },
+  visited: { group: 'visit', test: (place) => !!place.visited },
 }
 
 // No filter: every place.
@@ -29,13 +34,13 @@ export const ALL_PLACES = { distance: null, visit: null }
 
 export const isAllPlaces = (filter) => !filter.distance && !filter.visit
 
-export const isChoiceOn = (filter, id) => filter[CHOICES[id].pair] === id
+export const isChoiceOn = (filter, id) => filter[CHOICES[id].group] === id
 
-// Pressing a choice turns it on in place of the other one of its pair;
+// Pressing a choice turns it on in place of the other one of its group;
 // pressing it again turns it off.
 export function toggleChoice(filter, id) {
-  const { pair } = CHOICES[id]
-  return { ...filter, [pair]: filter[pair] === id ? null : id }
+  const { group } = CHOICES[id]
+  return { ...filter, [group]: filter[group] === id ? null : id }
 }
 
 export function passesPlaceFilter(place, filter) {
@@ -43,11 +48,11 @@ export function passesPlaceFilter(place, filter) {
 }
 
 // The number on each choice: how many places it shows together with the choice
-// that is on in the other pair. `all` counts every place.
+// that is on in the other group. `all` counts every place.
 export function placeFilterCounts(places, filter) {
   const counts = { all: places.length }
-  for (const [id, { pair }] of Object.entries(CHOICES)) {
-    const chosen = { ...filter, [pair]: id }
+  for (const [id, { group }] of Object.entries(CHOICES)) {
+    const chosen = { ...filter, [group]: id }
     counts[id] = places.filter(place => passesPlaceFilter(place, chosen)).length
   }
   return counts
