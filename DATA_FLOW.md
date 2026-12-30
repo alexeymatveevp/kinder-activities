@@ -74,6 +74,7 @@ The Python services never create or alter tables. `server/db_service.py` checks 
 | `012_categories_in_russian.sql` | Translates `places.category` from English codes to Russian names |
 | `013_merge_categories.sql` | Merges and renames some of them: `Игровые`, `Природа`, `Музеи`, `Представления` |
 | `014_classes_category.sql` | Merges `Обучение` and `Творчество` into `Занятия` |
+| `015_attractions_category.sql` | Renames `Парк` to `Аттракционы` |
 
 Identifiers are camelCase and double-quoted everywhere, matching the JSON served to the frontend.
 
