@@ -1908,9 +1908,7 @@ a.event-calendar__popup-title:hover {
   flex-shrink: 0;
 }
 
-.category-zoo { background: #e8f5e9; color: #2e7d32; }
 .category-museum { background: #fff3e0; color: #e65100; }
-.category-climbing { background: #fce4ec; color: #c2185b; }
 .category-swimming { background: #e3f2fd; color: #1565c0; }
 .category-classes { background: #f3e5f5; color: #7b1fa2; }
 .category-playground { background: #e0f7fa; color: #00838f; }
@@ -1919,12 +1917,8 @@ a.event-calendar__popup-title:hover {
 .category-aggregator { background: #e8eaf6; color: #3f51b5; }
 .category-indoor { background: #fff9c4; color: #f57f17; }
 .category-outdoor { background: #c8e6c9; color: #388e3c; }
-.category-sports { background: #ffccbc; color: #d84315; }
 .category-theater { background: #d1c4e9; color: #512da8; }
 .category-attractions { background: #b2dfdb; color: #00695c; }
-.category-food { background: #ffe0b2; color: #ef6c00; }
-.category-farm { background: #f0f4c3; color: #6d6f12; }
-.category-cafe { background: #ffe0b2; color: #ef6c00; }
 .category-other { background: #eceff1; color: #546e7a; }
 
 /* Category Select */

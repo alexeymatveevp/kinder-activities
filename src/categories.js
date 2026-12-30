@@ -1,5 +1,5 @@
 // The categories of places. The name is what the database stores (see
-// migrations 012 to 015); the analyser picks from the same names, see CATEGORIES in
+// migrations 012 to 016); the analyser picks from the same names, see CATEGORIES in
 // server/llm_service.py. `style` is the CSS class category-<style> in App.css.
 // Tested in categories.test.js.
 const CATEGORIES = {
@@ -9,14 +9,8 @@ const CATEGORIES = {
   'Игровые': { icon: '🛝', style: 'playground' },
   'Природа': { icon: '🌲', style: 'outdoor' },
   'Аттракционы': { icon: '🎡', style: 'attractions' },
-  'Зоопарк': { icon: '🦁', style: 'zoo' },
-  'Ферма': { icon: '🐄', style: 'farm' },
   'Плавание': { icon: '🏊', style: 'swimming' },
-  'Спорт': { icon: '⚽', style: 'sports' },
-  'Скалолазание': { icon: '🧗', style: 'climbing' },
   'Зима': { icon: '⛷️', style: 'winter' },
-  'Кафе': { icon: '☕', style: 'cafe' },
-  'Еда': { icon: '🍽️', style: 'food' },
   'Другое': { icon: '✨', style: 'other' },
 }
 

@@ -13,19 +13,13 @@ from data_service import PriceInfo
 CATEGORIES = {
     "Музеи": "museums and exhibitions",
     "Представления": "theatres, puppet shows, circus, concerts, festivals",
-    "Занятия": "learning and creative activities: courses, clubs, language schools, libraries, crafts and art workshops, music and dance classes",
-    "Игровые": "indoor play areas, trampoline halls, family centres, outdoor playgrounds",
+    "Занятия": "learning and creative activities: courses, clubs, language schools, libraries, crafts and art workshops, music, dance and sports classes",
+    "Игровые": "indoor play areas, trampoline and bouldering halls, family centres, outdoor playgrounds",
     "Природа": "nature and activities out in it: hiking, forests, gorges, treetop walks, horse riding, summer toboggan runs",
-    "Аттракционы": "amusement and theme parks and other commercial attractions",
-    "Зоопарк": "zoos, wildlife parks, aquariums",
-    "Ферма": "farms with animals to visit",
+    "Аттракционы": "amusement and theme parks and other commercial attractions, zoos and wildlife parks, high ropes courses",
     "Плавание": "pools, thermal baths, swimming lessons",
-    "Спорт": "sports",
-    "Скалолазание": "climbing, bouldering, high ropes courses",
     "Зима": "skiing, snowboarding, sledding, ice skating and other winter activities",
-    "Кафе": "cafes with something for children",
-    "Еда": "restaurants and beer gardens",
-    "Другое": "anything else",
+    "Другое": "anything else, such as cafes, restaurants and farms",
 }
 OTHER_CATEGORY = "Другое"
 
