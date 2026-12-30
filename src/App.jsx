@@ -5,22 +5,16 @@ import { api } from './api'
 import { timeStatus, todayInBerlin, formatDay, formatMonth } from './timeStatus'
 import { NOT_INTERESTED_REASONS, reasonLabel } from './notInterestedReasons'
 import { ownerMark } from './ownerMarks'
+import { GOOGLE_MAPS_URL, addressToCopy, copyNow } from './copyAddress'
 import {
-  DEFAULT_PLACE_FILTER, NEAR_MINUTES, passesPlaceFilter, placeFilterCounts,
+  ALL_PLACES, NEAR_MINUTES, categoryCounts, isAllPlaces, isChoiceOn, passesCategory,
+  passesPlaceFilter, placeFilterCounts, toggleChoice,
 } from './placeFilters'
+import { DEFAULT_SORT, isAscending, pressSort, sortPlaces } from './placeSort'
+import {
+  DEFAULT_CATEGORIES, OTHER, categoryFromInput, categoryLabel, categoryStyle, compareCategories,
+} from './categories'
 import './App.css'
-
-const CATEGORY_LABELS = {
-  zoo: '🦁 Zoo',
-  museum: '🏛️ Museum',
-  climbing: '🧗 Climbing',
-  swimming: '🏊 Swimming',
-  education: '📚 Education',
-  playground: '🎠 Playground',
-  festival: '🎪 Festival',
-  winter: '⛷️ Winter',
-  other: '✨ Other'
-}
 
 // The four kinds of thing the app stores. They are the main filter in the
 // sidebar; "rejected" is the list of what the user removed.
@@ -75,48 +69,30 @@ const MARKED_FILTER = {
   hint: 'Events you marked interested or not interested, rated or wrote a note on, including those that are over',
 }
 
-// The choices on top of the Places list; one is selected (see placeFilters.js).
+// The choices on top of the Places list, after "All" (see placeFilters.js).
 const PLACE_FILTER_BUTTONS = [
-  { id: 'near', label: `🚗 Up to ${NEAR_MINUTES} min`, hint: `Places within ${NEAR_MINUTES} minutes by car, or with no drive time known` },
-  { id: 'distant', label: `🧭 Distant (over ${NEAR_MINUTES} min)`, hint: `Places more than ${NEAR_MINUTES} minutes away by car` },
+  { id: 'near', label: '🚗 Near', hint: `Up to ${NEAR_MINUTES} minutes by car, or with no drive time known` },
+  { id: 'distant', label: '🧭 Far', hint: `More than ${NEAR_MINUTES} minutes by car` },
+  { id: 'unvisited', label: '🆕 Not visited', hint: 'Places you have not been to yet' },
   { id: 'visited', label: '✅ Visited', hint: 'Places you marked as already visited' },
 ]
+
+// The orders of the Places list (see placeSort.js).
+const PLACE_SORT_BUTTONS = [
+  { id: 'recent', label: 'Recent', hint: 'Most recently changed first' },
+  { id: 'distance', label: 'Distance', hint: 'By drive time, nearest first' },
+  { id: 'name', label: 'A–Z', hint: 'By name' },
+  { id: 'category', label: 'Category', hint: 'By category, then by name' },
+  { id: 'stars', label: 'Stars', hint: 'Best rated first' },
+]
+
+// What can be open on top of the page: every dialog, and a card's ⋮ menu.
+const POPUP_SELECTOR = '[class*="__overlay"], [role="dialog"], [role="menu"]'
 
 const STAR_FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'starred', label: '⭐ Starred' },
   { id: 'unrated', label: '☆ Not starred' },
-]
-
-const CATEGORY_ICONS = {
-  zoo: '🦁',
-  museum: '🏛️',
-  climbing: '🧗',
-  swimming: '🏊',
-  education: '📚',
-  playground: '🎠',
-  festival: '🎪',
-  winter: '⛷️',
-  other: '✨'
-}
-
-// Default categories (can be extended by user)
-const DEFAULT_CATEGORIES = [
-  'museum',
-  'playground',
-  'sports',
-  'indoor',
-  'outdoor',
-  'zoo',
-  'theater',
-  'swimming',
-  'climbing',
-  'winter',
-  'park',
-  'cafe',
-  'festival',
-  'education',
-  'other',
 ]
 
 function StarRating({ rating, onRate }) {
@@ -152,7 +128,7 @@ function CategorySelect({ category, allCategories, onChange }) {
   // Merge default categories with any custom ones from data
   const categories = useMemo(() => {
     const all = new Set([...DEFAULT_CATEGORIES, ...allCategories])
-    return Array.from(all).sort()
+    return Array.from(all).sort(compareCategories)
   }, [allCategories])
   
   const handleSelectChange = (e) => {
@@ -167,7 +143,7 @@ function CategorySelect({ category, allCategories, onChange }) {
   const handleAddNew = (e) => {
     e.preventDefault()
     e.stopPropagation()
-    const trimmed = newCategory.trim().toLowerCase().replace(/\s+/g, '-')
+    const trimmed = categoryFromInput(newCategory, categories)
     if (trimmed) {
       onChange(trimmed)
       setNewCategory('')
@@ -187,7 +163,7 @@ function CategorySelect({ category, allCategories, onChange }) {
         <input
           type="text"
           className="new-category-input"
-          placeholder="New category name..."
+          placeholder="Новая категория…"
           value={newCategory}
           onChange={(e) => setNewCategory(e.target.value)}
           onKeyDown={(e) => {
@@ -205,16 +181,16 @@ function CategorySelect({ category, allCategories, onChange }) {
   return (
     <div className="category-select" onClick={(e) => e.stopPropagation()}>
       <select 
-        value={category || 'other'} 
+        value={category || OTHER}
         onChange={handleSelectChange}
-        className={`category-dropdown category-${category || 'other'}`}
+        className={`category-dropdown category-${categoryStyle(category)}`}
       >
         {categories.map(cat => (
           <option key={cat} value={cat}>
-            {CATEGORY_LABELS[cat] || cat}
+            {categoryLabel(cat)}
           </option>
         ))}
-        <option value="__new__">➕ Add new...</option>
+        <option value="__new__">➕ Новая…</option>
       </select>
     </div>
   )
@@ -271,8 +247,8 @@ function ActivityMenu({ activity, onDelete, onToggleVisited, onMoveToSources, on
             className="activity-menu__item"
             role="menuitem"
             title={activity.visited
-              ? 'Show this place in the list again'
-              : 'Hide this place from the list, unless the Visited filter is on'}
+              ? 'Move this place back to Not visited'
+              : 'You have been here'}
             onClick={() => { close(); onToggleVisited() }}
           >
             {activity.visited ? '↩️ Not visited yet' : '✅ Mark as visited'}
@@ -1161,6 +1137,37 @@ function DetailsModal({ activity, onClose, onSaveMapsLink, onReanalyse }) {
   )
 }
 
+// Copies the address (or the name, when there is no address) and opens Google
+// Maps, ready to paste it into the search.
+function CopyAddressButton({ place }) {
+  const [result, setResult] = useState(null)
+  const text = addressToCopy(place)
+
+  useEffect(() => {
+    if (!result) return
+    const timer = setTimeout(() => setResult(null), 2500)
+    return () => clearTimeout(timer)
+  }, [result])
+
+  if (!text) return null
+
+  const handleClick = () => {
+    setResult(copyNow(text) ? 'copied' : 'failed')
+    window.open(GOOGLE_MAPS_URL, '_blank', 'noopener,noreferrer')
+  }
+
+  return (
+    <button
+      type="button"
+      className={`activity-list-item__copy ${result ? `activity-list-item__copy--${result}` : ''}`}
+      onClick={handleClick}
+      title={`Copy "${text}" and open Google Maps`}
+    >
+      {result === 'copied' ? '✓ Copied' : result === 'failed' ? '⚠️ Not copied' : '📋 Copy address'}
+    </button>
+  )
+}
+
 function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, onVisitedChange, onMoveToSources, onMoveToLinks, onOpenNote, onOpenName, onOpenDetails, allCategories }) {
   const handleRemove = () => {
     onRemove(activity.id)
@@ -1170,6 +1177,8 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
     onCategoryChange(activity.id, newCategory)
   }
 
+  const driving = formatMinutes(activity.drivingMinutes)
+  const transit = formatMinutes(activity.transitMinutes)
   const hasNote = !!(activity.userComment && activity.userComment.trim())
 
   const handleRowClick = (e) => {
@@ -1207,7 +1216,7 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
 
   return (
     <article
-      className="activity-list-item"
+      className="activity-list-item activity-list-item--place"
       onClick={handleRowClick}
       onKeyDown={handleRowKeyDown}
       role={activity.url ? 'link' : 'button'}
@@ -1218,11 +1227,31 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
           : 'Click for details'
       }
     >
-      <div className="activity-list-item__name">
+      <div className="activity-list-item__name activity-list-item__name--stacked">
         <span className="activity-list-item__name-text">
           {activity.shortName || 'Unnamed Activity'}
         </span>
+        {activity.visited && (
+          <span className="activity-list-item__visited" title="You have been here">✅ Visited</span>
+        )}
+        {hasNote && (
+          <button
+            type="button"
+            className="activity-list-item__user-note"
+            onClick={() => onOpenNote(activity)}
+            title="Click to edit note"
+          >
+            {activity.userComment}
+          </button>
+        )}
       </div>
+
+      <div className="activity-list-item__travel">
+        {driving && <span title="By car">🚗 {driving}</span>}
+        {transit && <span title="By public transport, a rough estimate">🚌 ~{transit}</span>}
+      </div>
+
+      <CopyAddressButton place={activity} />
 
       <StarRating
         rating={activity.userRating}
@@ -1236,22 +1265,6 @@ function ActivityCard({ activity, onRatingChange, onRemove, onCategoryChange, on
           onChange={handleCategorySelect}
         />
       </div>
-
-      {activity.visited && (
-        <span className="activity-list-item__visited" title="You have been here">✅ Visited</span>
-      )}
-
-      {hasNote && (
-        <button
-          type="button"
-          className="activity-list-item__note"
-          onClick={() => onOpenNote(activity)}
-          title="Click to edit note"
-        >
-          <span className="activity-list-item__note-icon" aria-hidden="true">📝</span>
-          <span className="activity-list-item__note-text">{activity.userComment}</span>
-        </button>
-      )}
 
       <ActivityMenu
         activity={activity}
@@ -1561,6 +1574,7 @@ function matchesSearch(activity, query) {
     activity.description?.toLowerCase().includes(query) ||
     activity.url?.toLowerCase().includes(query) ||
     activity.address?.toLowerCase().includes(query) ||
+    categoryLabel(activity.category).toLowerCase().includes(query) ||
     activity.services?.some(s => s.toLowerCase().includes(query))
   )
 }
@@ -1624,8 +1638,12 @@ function App() {
   const [starFilter, setStarFilter] = useState('all')
   // One of WHEN_FILTERS, applied to the list on the Events page.
   const [whenFilter, setWhenFilter] = useState('all')
-  // The choice on top of the Places list: 'near' | 'distant' | 'visited'.
-  const [placeFilter, setPlaceFilter] = useState(DEFAULT_PLACE_FILTER)
+  // The choices on top of the Places list (see placeFilters.js).
+  const [placeFilter, setPlaceFilter] = useState(ALL_PLACES)
+  // The order of the Places list (see placeSort.js).
+  const [placeSort, setPlaceSort] = useState(DEFAULT_SORT)
+  // The category chosen in the sidebar: 'all' or one category.
+  const [categoryFilter, setCategoryFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [noteModalId, setNoteModalId] = useState(null)
   const [nameModalId, setNameModalId] = useState(null)
@@ -1818,20 +1836,29 @@ function App() {
     return true
   }, [starFilter])
 
-  // Places, most recently touched first. lastUpdated is an ISO date string
-  // (YYYY-MM-DD), so comparing as text is comparing as dates. The near /
-  // distant / visited choice narrows the list, but a search looks through
-  // every place, so it is not narrowed by it.
+  // Places, in the chosen order. The choices on top of the list and the category narrow it, but a search looks
+  // through every place, so it is not narrowed by them.
   const filteredActivities = useMemo(() => {
     const result = activities.filter(a => passesStar(a) && (query
       ? matchesSearch(a, query)
-      : passesPlaceFilter(a, placeFilter)))
-    return result.sort((a, b) => (b.lastUpdated || '').localeCompare(a.lastUpdated || ''))
-  }, [activities, passesStar, query, placeFilter])
+      : passesPlaceFilter(a, placeFilter) && passesCategory(a, categoryFilter)))
+    return sortPlaces(result, placeSort)
+  }, [activities, passesStar, query, placeFilter, categoryFilter, placeSort])
 
   const placeCounts = useMemo(
-    () => placeFilterCounts(activities.filter(passesStar)),
-    [activities, passesStar]
+    () => placeFilterCounts(
+      activities.filter(a => passesStar(a) && passesCategory(a, categoryFilter)), placeFilter),
+    [activities, passesStar, categoryFilter, placeFilter]
+  )
+
+  // The sidebar's categories, counted under the other filters.
+  const categoriesShown = useMemo(
+    () => activities.filter(a => passesStar(a) && passesPlaceFilter(a, placeFilter)),
+    [activities, passesStar, placeFilter]
+  )
+  const categories = useMemo(
+    () => categoryCounts(activities, categoriesShown),
+    [activities, categoriesShown]
   )
 
   // Events with where they stand today. Ended ones drop out of the list (a
@@ -1961,7 +1988,7 @@ function App() {
     const eventItems = filteredEvents.map(({ event, status }) => ({
       id: `event-${event.id}`,
       shortName: event.title,
-      category: `Event · ${status.label}`,
+      mapNote: `Event · ${status.label}`,
       userComment: event.userComment,
       googleMapsLink: event.googleMapsLink || placeLinks.get(event.placeId),
     }))
@@ -2334,10 +2361,18 @@ function App() {
     setActivities(prev => [place, ...prev.filter(a => a.id !== place.id)])
   }, [])
 
-  // Handle Escape key: go back / reset filters / focus search
+  // Escape closes what is open on top of the page, and nothing else. Only when
+  // nothing is open does it reset the filters and focus the search.
   useEffect(() => {
+    // Looked up before the key reaches the pop-up's own handler (capture), as
+    // that one may have removed the pop-up by the time the reset below runs.
+    let popupWasOpen = false
+    const notePopup = (e) => {
+      if (e.key === 'Escape') popupWasOpen = !!document.querySelector(POPUP_SELECTOR)
+    }
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
+        if (popupWasOpen) return
         // Don't trigger if user is in an input/textarea (let them handle it first)
         const activeEl = document.activeElement
         if (activeEl?.tagName === 'INPUT' || activeEl?.tagName === 'TEXTAREA') {
@@ -2349,14 +2384,20 @@ function App() {
         // Useful links choice stays as it is.
         setStarFilter('all')
         setWhenFilter('all')
-        setPlaceFilter(DEFAULT_PLACE_FILTER)
+        setPlaceFilter(ALL_PLACES)
+        setCategoryFilter('all')
+        setPlaceSort(DEFAULT_SORT)
         setSearchQuery('')
         searchInputRef.current?.focus()
       }
     }
     
+    window.addEventListener('keydown', notePopup, true)
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', notePopup, true)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
   }, [])
 
   // Show loading state
@@ -2577,6 +2618,27 @@ function App() {
         </div>
         )}
 
+        {/* Only places have a category, and a search looks through all of them. */}
+        {view === 'places' && !searching && categories.length > 0 && (
+          <div className="sidebar-categories" role="group" aria-label="Filter by category">
+            {[{ category: 'all', count: categoriesShown.length }, ...categories].map(({ category, count }) => (
+              <button
+                key={category}
+                type="button"
+                className={`sidebar-filter-btn ${categoryFilter === category ? 'active' : ''}`}
+                aria-pressed={categoryFilter === category}
+                onClick={() => {
+                  setCategoryFilter(categoryFilter === category ? 'all' : category)
+                  setIsMobileMenuOpen(false)
+                }}
+              >
+                {category === 'all' ? 'Все категории' : categoryLabel(category)}
+                <span className="sidebar-filter-btn__count">{count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {(removedCount > 0 || showingRejected) && (
           <div className="sidebar-toggles">
             <button
@@ -2733,21 +2795,48 @@ function App() {
               </>
             ) : (
               <>
-                <div className="when-filters" role="radiogroup" aria-label="Filter places">
+                <div className="when-filters" role="group" aria-label="Filter places">
+                  <button
+                    type="button"
+                    aria-pressed={isAllPlaces(placeFilter)}
+                    className={`when-filter ${isAllPlaces(placeFilter) ? 'active' : ''}`}
+                    onClick={() => setPlaceFilter(ALL_PLACES)}
+                    title="Every place, near or far, visited or not"
+                  >
+                    All
+                    <span className="when-filter__count">{placeCounts.all}</span>
+                  </button>
                   {PLACE_FILTER_BUTTONS.map(({ id, label, hint }) => (
                     <button
                       key={id}
                       type="button"
-                      role="radio"
-                      aria-checked={placeFilter === id}
-                      className={`when-filter ${placeFilter === id ? 'active' : ''}`}
-                      onClick={() => setPlaceFilter(id)}
+                      aria-pressed={isChoiceOn(placeFilter, id)}
+                      className={`when-filter ${isChoiceOn(placeFilter, id) ? 'active' : ''}`}
+                      onClick={() => setPlaceFilter(toggleChoice(placeFilter, id))}
                       title={hint}
                     >
                       {label}
                       <span className="when-filter__count">{placeCounts[id]}</span>
                     </button>
                   ))}
+                </div>
+                <div className="place-sort" role="group" aria-label="Sort places">
+                  <span className="place-sort__label">Sort:</span>
+                  {PLACE_SORT_BUTTONS.map(({ id, label, hint }) => {
+                    const on = placeSort.by === id
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={on}
+                        className={`place-sort__btn ${on ? 'active' : ''}`}
+                        onClick={() => setPlaceSort(pressSort(placeSort, id))}
+                        title={on ? 'Press again to turn the order round' : hint}
+                      >
+                        {label}{on && (isAscending(placeSort) ? ' ↑' : ' ↓')}
+                      </button>
+                    )
+                  })}
                 </div>
                 {typeCounts.places > 0 ? placesList : (
                   <div className="empty-state">

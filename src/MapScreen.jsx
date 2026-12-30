@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
 import L from 'leaflet'
+import { categoryLabel } from './categories'
 
 import 'leaflet/dist/leaflet.css'
 
@@ -111,8 +112,8 @@ export default function MapScreen({ activities, extractCoords }) {
                   <div className="map-popup__name">
                     {activity.shortName || 'Unnamed Activity'}
                   </div>
-                  {activity.category && (
-                    <div className="map-popup__meta">{activity.category}</div>
+                  {(activity.mapNote || activity.category) && (
+                    <div className="map-popup__meta">{activity.mapNote || categoryLabel(activity.category)}</div>
                   )}
                   {note && (
                     <div className="map-popup__note">📝 {note}</div>

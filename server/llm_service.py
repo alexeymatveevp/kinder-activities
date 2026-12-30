@@ -8,23 +8,27 @@ from typing import Optional
 from data_service import PriceInfo
 
 # Categories for activities
-CATEGORIES = [
-    "museum",
-    "playground",
-    "sports",
-    "indoor",
-    "outdoor",
-    "zoo",
-    "theater",
-    "swimming",
-    "climbing",
-    "winter",
-    "park",
-    "cafe",
-    "festival",
-    "education",
-    "other",
-]
+# The names stored in the database, with what each one covers for the model.
+# The app's icons and colours for them are in src/categories.js.
+CATEGORIES = {
+    "Музеи": "museums and exhibitions",
+    "Представления": "theatres, puppet shows, circus, concerts, festivals",
+    "Обучение": "schools, courses, libraries, language clubs",
+    "Творчество": "crafts, painting, pottery and other workshops",
+    "Игровые": "indoor play areas, trampoline halls, family centres, outdoor playgrounds",
+    "Природа": "hiking, forests, gorges, treetop walks and other nature",
+    "Парк": "amusement and theme parks",
+    "Зоопарк": "zoos, wildlife parks, aquariums",
+    "Ферма": "farms with animals to visit",
+    "Плавание": "pools, thermal baths, swimming lessons",
+    "Спорт": "sports and dance",
+    "Скалолазание": "climbing, bouldering, high ropes courses",
+    "Зима": "skiing, snowboarding, sledding, ice skating and other winter activities",
+    "Кафе": "cafes with something for children",
+    "Еда": "restaurants and beer gardens",
+    "Другое": "anything else",
+}
+OTHER_CATEGORY = "Другое"
 
 
 class AnalysisResult:
@@ -77,7 +81,7 @@ def analyse_content(url: str, content: str) -> AnalysisResult:
 
 Extract the following information from the provided website content:
 
-1. **category**: Choose ONE from: {", ".join(CATEGORIES)}. Use "winter" for skiing, snowboarding, sledding, ice skating and other winter activities.
+1. **category**: Choose ONE name from this list and copy it exactly, in Russian: {"; ".join(f"{name} ({covers})" for name, covers in CATEGORIES.items())}.
 2. **openHours**: Opening hours in format "Mon-Fri 9:00-18:00" or similar. Set to null if not found.
 3. **address**: Full address including city. Set to null if not found.
 4. **prices**: Array of {{"service": "...", "price": "..."}} objects. Include entry fees, course prices, etc. Empty array if none found.
@@ -88,7 +92,7 @@ Extract the following information from the provided website content:
 
 Respond with valid JSON only:
 {{
-  "category": "museum",
+  "category": "Музеи",
   "openHours": "Mon-Sun 10:00-18:00" or null,
   "address": "Musterstraße 1, 80331 München" or null,
   "prices": [{{"service": "Entry adults", "price": "12€"}}],
@@ -110,8 +114,13 @@ Respond with valid JSON only:
 
     parsed = json.loads(content_str)
 
+    # Never store a name of the model's own making.
+    category = parsed.get("category")
+    if category and category not in CATEGORIES:
+        category = OTHER_CATEGORY
+
     return AnalysisResult(
-        category=parsed.get("category"),
+        category=category,
         open_hours=parsed.get("openHours"),
         address=parsed.get("address"),
         prices=parsed.get("prices", []),

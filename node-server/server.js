@@ -75,6 +75,11 @@ function extractPlaceNameFromMapsUrl(input) {
   let name;
   try { name = decodeURIComponent(m[1].replace(/\+/g, ' ')); }
   catch { return null; }
+  // Links copied from the Maps app encode twice ("&" arrives as "%2526").
+  if (/%[0-9a-f]{2}/i.test(name)) {
+    try { name = decodeURIComponent(name); }
+    catch { /* a plain "%" in the name: keep it */ }
+  }
   name = name.trim();
   return name || null;
 }

@@ -11,7 +11,7 @@ import os
 import re
 import aiohttp
 from typing import Optional
-from urllib.parse import quote, unquote_plus, urlparse
+from urllib.parse import quote, unquote, unquote_plus, urlparse
 
 from dotenv import load_dotenv
 from telegram import Update
@@ -132,7 +132,8 @@ def extract_place_name_from_maps_url(url: str) -> Optional[str]:
     m = _MAPS_PLACE_PATH_RE.match(path)
     if not m:
         return None
-    name = unquote_plus(m.group(1)).strip()
+    # Links copied from the Maps app encode twice ("&" arrives as "%2526").
+    name = unquote(unquote_plus(m.group(1))).strip()
     return name or None
 
 

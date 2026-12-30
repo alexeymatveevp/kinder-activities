@@ -71,6 +71,8 @@ The Python services never create or alter tables. `server/db_service.py` checks 
 | `009_event_not_interested_reasons.sql` | Adds `events.notInterestedReasons` |
 | `010_event_interested.sql` | Adds `events.interested` |
 | `011_event_judge.sql` | Adds `events.judgeVerdict`, `judgeReason`, `judgedAt` |
+| `012_categories_in_russian.sql` | Translates `places.category` from English codes to Russian names |
+| `013_merge_categories.sql` | Merges and renames some of them: `Игровые`, `Природа`, `Музеи`, `Представления` |
 
 Identifiers are camelCase and double-quoted everywhere, matching the JSON served to the frontend.
 
@@ -80,12 +82,12 @@ Identifiers are camelCase and double-quoted everywhere, matching the JSON served
 |--------|-------|
 | `id` | Primary key |
 | `url` | Official website. Empty for a map-only place. Unique under `url_key()` |
-| `shortName`, `category`, `description`, `services`, `openHours`, `address`, `price` | Written by the analyser |
+| `shortName`, `category`, `description`, `services`, `openHours`, `address`, `price` | Written by the analyser. `category` is a Russian name; the list is in `src/categories.js` (icons, colours) and `server/llm_service.py`, and a test keeps the two equal |
 | `googleMapsLink` | Identifies a map-only place (unique where `url` is empty) |
 | `drivingMinutes`, `transitMinutes`, `distanceKm` | From `distance_from_home.py` |
 | `ageMin`, `ageNote` | Minimum age when the site states one, and its wording |
 | `indoorOutdoor`, `bookingNote`, `watched`, `checkedAt` | Reserved for research; see RESEARCH_CRITERIA.md |
-| `userRating`, `userComment`, `visited` | Owned by the user; the analyser never writes them. `visited` hides a place from the Places list unless the Visited filter is on |
+| `userRating`, `userComment`, `visited` | Owned by the user; the analyser never writes them. `visited` is what the Visited and Not visited filters of the Places list go by |
 | `status`, `rejectedAt` | `rejected` means the user removed it; the row stays so research skips it |
 | `alive`, `createdAt`, `lastUpdated` | Housekeeping |
 
