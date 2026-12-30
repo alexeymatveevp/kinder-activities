@@ -29,8 +29,9 @@ test('the migrations and the analyser use the same names', () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
   const pairs = (file) => new Map(
     [...read(`../db/migrations/${file}`).matchAll(/\('([^']+)',\s+'([^']+)'\)/g)].map(m => [m[1], m[2]]))
-  const merged = pairs('013_merge_categories.sql')
-  const sql = new Set([...pairs('012_categories_in_russian.sql').values()].map(name => merged.get(name) ?? name))
+  const merges = [pairs('013_merge_categories.sql'), pairs('014_classes_category.sql')]
+  const sql = new Set([...pairs('012_categories_in_russian.sql').values()].map(
+    name => merges.reduce((current, merged) => merged.get(current) ?? current, name)))
   const python = [...read('../server/llm_service.py').match(/^CATEGORIES = \{([\s\S]*?)^\}/m)[1].matchAll(/^ +"([^"]+)":/gm)]
   const names = [...DEFAULT_CATEGORIES].sort()
   assert.deepEqual([...sql].sort(), names)

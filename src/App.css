@@ -1912,7 +1912,7 @@ a.event-calendar__popup-title:hover {
 .category-museum { background: #fff3e0; color: #e65100; }
 .category-climbing { background: #fce4ec; color: #c2185b; }
 .category-swimming { background: #e3f2fd; color: #1565c0; }
-.category-education { background: #f3e5f5; color: #7b1fa2; }
+.category-classes { background: #f3e5f5; color: #7b1fa2; }
 .category-playground { background: #e0f7fa; color: #00838f; }
 .category-festival { background: #fff8e1; color: #ff8f00; }
 .category-winter { background: #e1f5fe; color: #0277bd; }
@@ -1924,7 +1924,6 @@ a.event-calendar__popup-title:hover {
 .category-park { background: #b2dfdb; color: #00695c; }
 .category-food { background: #ffe0b2; color: #ef6c00; }
 .category-farm { background: #f0f4c3; color: #6d6f12; }
-.category-crafts { background: #f8bbd0; color: #ad1457; }
 .category-cafe { background: #ffe0b2; color: #ef6c00; }
 .category-other { background: #eceff1; color: #546e7a; }
 
