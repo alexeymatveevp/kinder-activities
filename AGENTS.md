@@ -61,7 +61,7 @@ There are no tests for the API, the Python code or the UI. Check those by runnin
 9. **Only confirmed facts go in.** A date, price or age is stored only when read on the organiser's own page, with the page and the day it was checked. A missing value stays empty. An aggregator's listing is a lead, not a fact. The one exception is an event added by the scout skill: it is stored as the source lists it, with `checkedAt` left empty to mark it as not confirmed (decided by the owner on 2026-12-01).
 10. **An event's status is computed in the browser** (`src/timeStatus.js`), not stored and not computed by the API, because API responses are cached for up to a day.
 11. **File names must differ by more than letter case.** The owner's Mac ignores case and the server does not. `EventCalendar.jsx` next to `eventCalendar.js` broke the build once.
-12. **The repository is public.** No server addresses, logins, tokens or personal data in committed files. Server specifics go in `deploy/SERVER.local.md`.
+12. **The repository is public.** No server addresses, logins, tokens or personal data in committed files. Server specifics go in `deploy/SERVER.local.md`. The home address is `HOME_ADDRESS` in `.env`.
 13. **Writes to the live API change the owner's real list.** The API has no login, so nothing stops you. Ask first. Running the scout skill is the owner asking for events to be added, so its publish step needs no second question.
 
 ## Local development on the owner's Mac
