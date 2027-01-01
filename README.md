@@ -32,7 +32,6 @@ cp env.example .env
 | `DATABASE_URL` | PostgreSQL connection string. Required by both the Node API and the Python services. |
 | `OPENAI_API_KEY` | Required for LLM analysis (`analyse`, `bot`, Add and Reanalyse in the app) |
 | `TELEGRAM_BOT_TOKEN` | Required for `npm run bot` |
-| `HOME_ADDRESS` | Where travel times are counted from, in quotes. Private, so never in the code. Without it places get no travel time |
 | `VITE_BASE_PATH` | Optional sub-path the frontend is served under (e.g. `kinder-activities`) |
 | `KINDER_JOBS` | Set to `off` to stop the API from running its scheduled jobs (`jobs/`) |
 

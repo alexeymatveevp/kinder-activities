@@ -3,18 +3,13 @@ Distance calculator - calculates travel time from home to a destination address.
 Uses free APIs: OSRM for driving, and geocoding via Nominatim.
 """
 import asyncio
-import os
 import aiohttp
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from dotenv import load_dotenv
-
-# The home address is private and this repository is public, so it is read from
-# HOME_ADDRESS in .env. Without it places are stored without travel times.
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+# Home address
+HOME_ADDRESS = "Nuss-Anger 8, 85591 Vaterstetten, Germany"
 
 # API endpoints (free, no API key required)
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -130,15 +125,11 @@ async def calculate_distance(destination_address: str) -> TravelTime:
     """
     if not destination_address or not destination_address.strip():
         return TravelTime(error="No address provided")
-
-    home_address = os.getenv("HOME_ADDRESS", "").strip()
-    if not home_address:
-        return TravelTime(error="HOME_ADDRESS is not set in .env")
     
     async with aiohttp.ClientSession() as session:
         # Geocode home address
         print(f"  Geocoding home address...")
-        home_coords = await geocode_address(session, home_address)
+        home_coords = await geocode_address(session, HOME_ADDRESS)
         if not home_coords:
             return TravelTime(error="Could not geocode home address")
         
@@ -186,10 +177,12 @@ if __name__ == "__main__":
     
     if len(sys.argv) < 2:
         print("Usage: python distance_from_home.py <address>")
+        print(f"\nHome address: {HOME_ADDRESS}")
         sys.exit(1)
     
     address = " ".join(sys.argv[1:])
     print(f"Calculating distance from home to: {address}")
+    print(f"Home: {HOME_ADDRESS}\n")
     
     result = asyncio.run(calculate_distance(address))
     
